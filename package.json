@@ -1,23 +1,51 @@
 {
-  "name": "denuala-international",
+  "name": "denula-international-backend",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3100",
     "build": "next build",
-    "start": "next start"
+    "start": "next start -p 3100",
+    "db:migrate": "prisma migrate dev --config prisma7.config.ts",
+    "db:generate": "prisma generate --config prisma7.config.ts",
+    "seed": "tsx prisma/seed.ts",
+    "seed:vehicles": "tsx prisma/seed-vehicles.ts",
+    "seed:hotels": "tsx prisma/seed-hotels.ts",
+    "seed:tours": "tsx prisma/seed-tours.ts",
+    "seed:trade": "tsx prisma/seed-trade.ts",
+    "seed:rentals": "tsx prisma/seed-rentals.ts",
+    "seed:memberships": "tsx prisma/seed-memberships.ts",
+    "seed:success-stories": "tsx prisma/seed-success-stories.ts",
+    "seed:jobs": "tsx prisma/seed-jobs.ts",
+    "seed:fertilizer": "tsx prisma/seed-fertilizer.ts",
+    "test:api": "node tests/api-flow.mjs",
+    "test:shop": "node tests/shop-flow.mjs"
   },
   "dependencies": {
-    "next": "16.4.6",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "@anthropic-ai/sdk": "^0.135.0",
+    "@prisma/adapter-pg": "^7.10.0",
+    "@prisma/client": "^7.10.0",
+    "@vercel/blob": "^2.8.2",
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.5",
+    "jose": "^6.2.12",
+    "next": "16.3.7",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "stripe": "^23.0.0",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "tailwindcss": "4.3.3",
+    "prisma": "^7.10.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

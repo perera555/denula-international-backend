@@ -39,3 +39,17 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/app/generated/prisma
+.claude
+.windsurf
+.agents
+
+# allow the env template
+!.env.example
+
+# uploaded documents (private files)
+/storage
+
+.vercel
+.env*

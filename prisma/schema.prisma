@@ -1,0 +1,1452 @@
+// Denula International - database schema (SRS v2.0, Section 6)
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum Role {
+  CUSTOMER
+  STAFF
+  FINANCE
+  ADMIN
+  SUPPLIER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BANNED
+}
+
+enum Division {
+  TRAVEL
+  EVENTS
+  GEMS
+  VEHICLES
+  IMPORT
+  EXPORT
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum EnquiryStatus {
+  NEW
+  ASSIGNED
+  IN_PROGRESS
+  AWAITING_CUSTOMER
+  QUOTED
+  CONVERTED
+  CLOSED_LOST
+  CANCELLED
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  REVISED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  IN_FULFILMENT
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CASH
+  CARD_ONLINE
+  OTHER
+}
+
+// Payment gateway of an online card payment (lib/shop.ts)
+enum PaymentProvider {
+  STRIPE
+  PAYHERE
+}
+
+enum DocumentType {
+  PASSPORT
+  VISA_CHECKLIST
+  VISA_DOCUMENT
+  TICKET
+  ITINERARY
+  INSURANCE_POLICY
+  CONFIRMATION
+  CERTIFICATE
+  VALUATION
+  OWNERSHIP
+  INVOICE
+  PACKING_LIST
+  PERMIT
+  SHIPPING_RECORD
+  CV // candidate's CV for an overseas job
+  PHOTO // passport-size photo
+  OTHER
+}
+
+// PUBLIC = anyone, CUSTOMER = owner + staff, STAFF = staff only,
+// RESTRICTED = authorised staff only, every view is audit-logged
+enum DocumentAccess {
+  PUBLIC
+  CUSTOMER
+  STAFF
+  RESTRICTED
+}
+
+// Customer uploads of some document types wait for an admin (lib/documents.ts)
+enum DocumentApproval {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  CANCELLED
+}
+
+enum EntityType {
+  CUSTOMER
+  ENQUIRY
+  QUOTATION
+  ORDER
+  PAYMENT
+  VISA_CASE
+  TICKET_REQUEST
+  INSURANCE_REQUEST
+  TOUR_PACKAGE
+  HOTEL
+  EVENT
+  EVENT_REGISTRATION
+  GEM_ITEM
+  VEHICLE_LISTING
+  TRADE_PRODUCT
+  SHOP_PRODUCT
+  RENTAL_ITEM
+  RENTAL_BOOKING
+  JOB_VACANCY
+  JOB_APPLICATION
+  TEAM_MEMBER
+  SUPPLIER
+  SHIPMENT
+  APPOINTMENT
+  MEMBERSHIP
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PricingMode {
+  FIXED
+  ON_REQUEST
+}
+
+enum Availability {
+  AVAILABLE
+  RESERVED
+  SOLD
+}
+
+enum CustomerType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum TourType {
+  OUTBOUND
+  INBOUND
+}
+
+enum VisaStage {
+  ENQUIRY
+  DOCUMENTS_REQUESTED
+  DOCUMENTS_RECEIVED
+  SUBMITTED
+  DECISION_RECEIVED
+  CLOSED
+}
+
+enum TicketStatus {
+  REQUESTED
+  QUOTED
+  AWAITING_SUPPLIER_CONFIRMATION
+  CONFIRMED
+  ISSUED
+  CANCELLED
+}
+
+enum InsuranceStatus {
+  REQUESTED
+  QUOTED
+  POLICY_ISSUED
+  CANCELLED
+}
+
+enum EventType {
+  TRADE_SHOW
+  EXHIBITION
+  WORKSHOP
+  CONFERENCE
+  FOOD_FESTIVAL
+  SPORTS_TOURNAMENT
+}
+
+enum RegistrationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum GemItemType {
+  GEMSTONE
+  JEWELLERY
+}
+
+enum VehicleListingType {
+  NEW_VEHICLE
+  USED_VEHICLE
+  SPARE_PART
+  HEAVY_MACHINERY
+}
+
+enum TradeDirection {
+  IMPORT
+  EXPORT
+}
+
+enum TradeCategory {
+  // Import groups
+  SPORTS_ITEMS
+  SHOES
+  CLOTHES
+  FANCY_ITEMS
+  ELECTRICAL_ITEMS
+  COMPUTERS_HARDWARE_PHONES
+  FOOD_ITEMS
+  POWER_HAND_TOOLS
+  // Export groups
+  COFFEE
+  CHOCOLATE
+  TEA
+  SPICES
+  FRUITS_VEGETABLES
+}
+
+enum ShipmentStatus {
+  ORDER_CONFIRMED
+  GOODS_READY
+  DOCUMENTS_PREPARED
+  SHIPPED
+  IN_TRANSIT
+  ARRIVED_CLEARED
+  DELIVERED
+  DELAYED
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AppointmentStatus {
+  REQUESTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+// HIDDEN = removed by an admin (bad / abusive review), kept for the record
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+}
+
+enum AppointmentMode {
+  IN_PERSON
+  PHONE
+  VIDEO
+}
+
+// ─────────────────────────── Shared platform ───────────────────────────
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  phone        String?    @unique
+  firstName    String
+  lastName     String
+  password     String
+  role         Role       @default(CUSTOMER)
+  status       UserStatus @default(ACTIVE)
+  privileges   String[]   @default([])
+  divisions    Division[] @default([]) // divisions a STAFF user works in
+  profileImage String     @default("images/default-profile.png")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  lastLogin    DateTime?
+
+  customer           Customer?
+  assignedEnquiries  Enquiry[]          @relation("EnquiryAssignee")
+  enquiryNotes       EnquiryNote[]
+  quotationsCreated  Quotation[]        @relation("QuotationCreator")
+  paymentsConfirmed  Payment[]          @relation("PaymentConfirmer")
+  refundsProcessed   Refund[]
+  documentsUploaded  Document[]        @relation("DocumentUploader")
+  documentsReviewed  Document[]        @relation("DocumentReviewer")
+  auditLogs          AuditLog[]
+  visaCases          VisaCase[]         @relation("VisaAssignee")
+  ticketRequests     TicketRequest[]    @relation("TicketAssignee")
+  insuranceRequests  InsuranceRequest[] @relation("InsuranceAssignee")
+  appointments       Appointment[]      @relation("AppointmentAssignee")
+  reviews            Review[]           @relation("ReviewAuthor")
+  reviewsRemoved     Review[]           @relation("ReviewRemover")
+  reviewsAdded       Review[]           @relation("ReviewAddedBy")
+  galleryPhotos      GalleryPhoto[]
+  pinDevices         PinDevice[]
+}
+
+// Staff quick sign-in with a PIN, only on a device where they turned it on
+// after a normal email + password sign-in (lib/pin-login.ts). The browser
+// keeps a random device key in an httpOnly cookie; only hashes are stored.
+// Too many wrong PINs delete the device, so email + password is needed again.
+model PinDevice {
+  id             String    @id @default(uuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceKeyHash  String    @unique // sha256 of the cookie value
+  pinHash        String // bcrypt
+  pinLength      Int // 4-6, so the PIN pad can sign in as soon as it is complete
+  label          String? // e.g. "Office PC - Chrome"
+  failedAttempts Int       @default(0)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Customer {
+  id          String       @id @default(uuid())
+  reference   String       @unique
+  type        CustomerType @default(INDIVIDUAL)
+  firstName   String
+  lastName    String?
+  companyName String?
+  email       String       @unique
+  phone       String?
+  country     String?
+  address     String?
+  notes       String?
+  status      RecordStatus @default(ACTIVE) // INACTIVE = deleted (soft delete)
+  userId      String?      @unique
+  user        User?        @relation(fields: [userId], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  enquiries          Enquiry[]
+  quotations         Quotation[]
+  orders             Order[]
+  payments           Payment[]
+  documents          Document[]
+  notifications      Notification[]
+  visaCases          VisaCase[]
+  ticketRequests     TicketRequest[]
+  insuranceRequests  InsuranceRequest[]
+  eventRegistrations EventRegistration[]
+  appointments       Appointment[]
+  reviews            Review[]
+  rentalBookings     RentalBooking[]
+  jobApplications    JobApplication[]
+  membership         Membership?
+}
+
+// A customer's star rating and comment, shown on the website at once.
+// Admins can hide a bad review (status HIDDEN) or delete it.
+model Review {
+  id            String       @id @default(uuid())
+  division      Division     @default(TRAVEL)
+  tourId        String? // the tour package reviewed, if any
+  tour          TourPackage? @relation(fields: [tourId], references: [id], onDelete: SetNull)
+  rating        Int // 1 - 5 stars
+  title         String?
+  body          String
+  tripDate      DateTime? // when they travelled
+  status        ReviewStatus @default(PUBLISHED)
+  // written on the website by a signed-in customer ...
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id])
+  userId        String?
+  user          User?        @relation("ReviewAuthor", fields: [userId], references: [id])
+  // ... or added by staff from elsewhere (Facebook, Google, WhatsApp, the old website)
+  authorName    String?
+  authorPhoto   String?
+  source        String? // e.g. "Facebook", "Previous website"
+  addedById     String?
+  addedBy       User?        @relation("ReviewAddedBy", fields: [addedById], references: [id])
+  removedReason String?
+  removedById   String?
+  removedBy     User?        @relation("ReviewRemover", fields: [removedById], references: [id])
+  removedAt     DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([status, division, createdAt])
+  @@index([tourId, status])
+}
+
+// Photos from past trips for the website gallery. The picture is either an
+// uploaded file (storageKey, served by /api/gallery/[id]/image) or a URL.
+// TRIPS = customers' trips; STAFF_TRIP = the yearly staff trip abroad the
+// company gives its staff; COMPANY_VISIT = directors' business visits
+enum GalleryAlbum {
+  TRIPS
+  STAFF_TRIP
+  COMPANY_VISIT
+}
+
+model GalleryPhoto {
+  id          String        @id @default(uuid())
+  division    Division      @default(TRAVEL)
+  title       String
+  caption     String?
+  place       String? // e.g. "Ella, Sri Lanka"
+  country     String?
+  takenAt     DateTime? // trip date
+  takenYearOnly Boolean     @default(false) // only the year is known: show "2023"
+  album       GalleryAlbum  @default(TRIPS)
+  videoUrl    String? // optional YouTube / Facebook video; the photo is its cover
+  imageUrl    String? // external URL or a site path like /images/travel-ella.jpg
+  storageKey  String?       @unique // uploaded file (lib/storage.ts)
+  mimeType    String?
+  sortOrder   Int           @default(0) // lower first
+  status      PublishStatus @default(PUBLISHED)
+  createdById String?
+  createdBy   User?         @relation(fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([division, status, sortOrder])
+}
+
+model Enquiry {
+  id           String        @id @default(uuid())
+  reference    String        @unique
+  division     Division
+  serviceType  String? // e.g. VISA, OUTBOUND_TOUR, AIR_TICKET, ORGANISE_EVENT
+  subject      String
+  message      String
+  priority     Priority      @default(NORMAL)
+  status       EnquiryStatus @default(NEW)
+  source       String        @default("WEBSITE")
+  details      Json? // division-specific form fields
+  itemType     EntityType? // catalogue item the enquiry is about
+  itemId       String?
+  customerId   String
+  customer     Customer      @relation(fields: [customerId], references: [id])
+  assignedToId String?
+  assignedTo   User?         @relation("EnquiryAssignee", fields: [assignedToId], references: [id])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  notes            EnquiryNote[]
+  quotations       Quotation[]
+  visaCase         VisaCase?
+  ticketRequest    TicketRequest?
+  insuranceRequest InsuranceRequest?
+  appointments     Appointment[]
+
+  @@index([division, status])
+  @@index([assignedToId])
+}
+
+// A meeting with a customer (office visit, phone or video call).
+// CONFIRMED appointments are copied to the company Google Calendar.
+model Appointment {
+  id               String            @id @default(uuid())
+  reference        String            @unique
+  division         Division
+  serviceType      String?
+  subject          String
+  message          String?
+  mode             AppointmentMode   @default(IN_PERSON)
+  startAt          DateTime
+  endAt            DateTime
+  status           AppointmentStatus @default(REQUESTED)
+  location         String? // office address for IN_PERSON
+  meetingLink      String? // video call link for VIDEO
+  staffNotes       String? // internal, never shown to the customer
+  cancelReason     String?
+  customerId       String
+  customer         Customer          @relation(fields: [customerId], references: [id])
+  enquiryId        String?
+  enquiry          Enquiry?          @relation(fields: [enquiryId], references: [id])
+  assignedToId     String?
+  assignedTo       User?             @relation("AppointmentAssignee", fields: [assignedToId], references: [id])
+  googleEventId    String?
+  googleEventLink  String?
+  calendarSyncedAt DateTime?
+  calendarError    String? // last Google Calendar error, null when in sync
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([startAt, status])
+  @@index([division, status])
+  @@index([assignedToId])
+}
+
+model EnquiryNote {
+  id         String   @id @default(uuid())
+  enquiryId  String
+  enquiry    Enquiry  @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     User     @relation(fields: [authorId], references: [id])
+  body       String
+  isInternal Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model Quotation {
+  id            String          @id @default(uuid())
+  reference     String          @unique
+  division      Division
+  status        QuotationStatus @default(DRAFT)
+  enquiryId     String?
+  enquiry       Enquiry?        @relation(fields: [enquiryId], references: [id])
+  customerId    String
+  customer      Customer        @relation(fields: [customerId], references: [id])
+  currency      String
+  subtotal      Decimal         @db.Decimal(14, 2)
+  discount      Decimal         @default(0) @db.Decimal(14, 2)
+  tax           Decimal         @default(0) @db.Decimal(14, 2)
+  total         Decimal         @db.Decimal(14, 2)
+  validUntil    DateTime
+  terms         String?
+  shippingTerms String? // e.g. FOB, CIF (trade)
+  notes         String?
+  revisedFromId String? // the quotation this one replaces
+  createdById   String
+  createdBy     User            @relation("QuotationCreator", fields: [createdById], references: [id])
+  sentAt        DateTime?
+  respondedAt   DateTime?
+  responseNote  String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  items QuotationItem[]
+  order Order?
+
+  @@index([division, status])
+}
+
+model QuotationItem {
+  id          String      @id @default(uuid())
+  quotationId String
+  quotation   Quotation   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  description String
+  itemType    EntityType?
+  itemId      String?
+  quantity    Decimal     @db.Decimal(14, 3)
+  unit        String      @default("unit")
+  unitPrice   Decimal     @db.Decimal(14, 2)
+  lineTotal   Decimal     @db.Decimal(14, 2)
+  sortOrder   Int         @default(0)
+}
+
+// A booking (travel/events) or an order (gems, vehicles, trade)
+model Order {
+  id            String      @id @default(uuid())
+  reference     String      @unique
+  division      Division
+  status        OrderStatus @default(PENDING)
+  quotationId   String?     @unique
+  quotation     Quotation?  @relation(fields: [quotationId], references: [id])
+  customerId    String
+  customer      Customer    @relation(fields: [customerId], references: [id])
+  supplierId    String?
+  supplier      Supplier?   @relation(fields: [supplierId], references: [id])
+  currency      String
+  total         Decimal     @db.Decimal(14, 2)
+  amountPaid    Decimal     @default(0) @db.Decimal(14, 2)
+  shippingTerms String?
+  details       Json?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  items     OrderItem[]
+  payments  Payment[]
+  shipments Shipment[]
+
+  @@index([division, status])
+}
+
+model OrderItem {
+  id          String      @id @default(uuid())
+  orderId     String
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  description String
+  itemType    EntityType?
+  itemId      String?
+  quantity    Decimal     @db.Decimal(14, 3)
+  unit        String      @default("unit")
+  unitPrice   Decimal     @db.Decimal(14, 2)
+  lineTotal   Decimal     @db.Decimal(14, 2)
+  sortOrder   Int         @default(0)
+}
+
+// Raw card details are NEVER stored (FR-SH-07) - only the provider reference.
+model Payment {
+  id                String        @id @default(uuid())
+  reference         String        @unique
+  orderId           String
+  order             Order         @relation(fields: [orderId], references: [id])
+  customerId        String
+  customer          Customer      @relation(fields: [customerId], references: [id])
+  amount            Decimal       @db.Decimal(14, 2)
+  currency          String
+  method            PaymentMethod
+  status            PaymentStatus @default(PENDING)
+  provider          PaymentProvider? // card gateway; null = bank transfer, cash ...
+  // Stripe: checkout session id, then payment intent id. PayHere: payment id.
+  providerReference String?
+  // Online shop: every payment of one Stripe checkout shares this reference
+  // (one cart can create an order per division) - see lib/shop.ts
+  checkoutReference String?
+  note              String?
+  refundedAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  confirmedById     String?
+  confirmedBy       User?         @relation("PaymentConfirmer", fields: [confirmedById], references: [id])
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  refunds Refund[]
+
+  @@index([status])
+  @@index([checkoutReference])
+}
+
+model Refund {
+  id                String   @id @default(uuid())
+  paymentId         String
+  payment           Payment  @relation(fields: [paymentId], references: [id])
+  amount            Decimal  @db.Decimal(14, 2)
+  currency          String
+  reason            String
+  providerReference String?
+  processedById     String
+  processedBy       User     @relation(fields: [processedById], references: [id])
+  createdAt         DateTime @default(now())
+}
+
+model Document {
+  id           String         @id @default(uuid())
+  type         DocumentType
+  title        String
+  fileName     String
+  storageKey   String         @unique
+  mimeType     String
+  size         Int
+  accessLevel  DocumentAccess @default(STAFF)
+  division     Division?
+  entityType   EntityType
+  entityId     String
+  customerId   String?
+  customer     Customer?      @relation(fields: [customerId], references: [id])
+  uploadedById String? // empty = sent by a website guest (job applications)
+  uploadedBy   User?          @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  approval     DocumentApproval @default(NOT_REQUIRED)
+  reviewedById String?
+  reviewedBy   User?          @relation("DocumentReviewer", fields: [reviewedById], references: [id])
+  reviewedAt   DateTime?
+  reviewNote   String? // reason when an admin cancels
+  createdAt    DateTime       @default(now())
+
+  @@index([entityType, entityId])
+  @@index([customerId])
+  @@index([approval])
+}
+
+// Every message sent to a customer is stored = communication history (FR-SH-09)
+model Notification {
+  id         String              @id @default(uuid())
+  channel    NotificationChannel
+  recipient  String
+  subject    String?
+  body       String
+  status     NotificationStatus  @default(QUEUED)
+  error      String?
+  customerId String?
+  customer   Customer?           @relation(fields: [customerId], references: [id])
+  entityType EntityType?
+  entityId   String?
+  createdAt  DateTime            @default(now())
+  sentAt     DateTime?
+
+  @@index([customerId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model SiteContent {
+  id          String        @id @default(uuid())
+  key         String        @unique // e.g. home.hero, about.page, banner.main
+  title       String
+  body        Json
+  status      PublishStatus @default(DRAFT)
+  updatedById String?
+  updatedAt   DateTime      @updatedAt
+}
+
+// Running numbers for references such as TRV-ENQ-2026-00001
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+// ─────────────────────────────── Travel ───────────────────────────────
+
+model TourPackage {
+  id             String        @id @default(uuid())
+  slug           String        @unique
+  title          String
+  tourType       TourType
+  destination    String
+  country        String? // searched on the Travel page, e.g. "Thailand"
+  summary        String
+  itinerary      Json // [{ day, title, description }]
+  durationDays   Int
+  departureDates DateTime[]    @default([])
+  isCustomisable Boolean       @default(false) // private / custom tours
+  inclusions     String[]      @default([])
+  exclusions     String[]      @default([])
+  minGroupSize   Int?
+  maxGroupSize   Int?
+  pricingMode    PricingMode   @default(ON_REQUEST)
+  price          Decimal?      @db.Decimal(14, 2)
+  currency       String?
+  images         String[]      @default([])
+  status         PublishStatus @default(DRAFT)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  reviews        Review[]
+  @@index([country])
+}
+
+// Hotels the Travel division books for customers (website: /hotels)
+model Hotel {
+  id           String        @id @default(uuid())
+  slug         String        @unique
+  name         String
+  city         String
+  country      String
+  starRating   Int? // 1 - 5
+  address      String?
+  summary      String
+  facilities   String[]      @default([]) // "Free Wi-Fi", "Pool" ...
+  roomTypes    String[]      @default([]) // "Deluxe double - sea view (2 guests)" ...
+  checkInTime  String? // "14:00"
+  checkOutTime String? // "12:00"
+  pricingMode  PricingMode   @default(ON_REQUEST) // FIXED = "from" price per night
+  price        Decimal?      @db.Decimal(14, 2)
+  currency     String?
+  images       String[]      @default([])
+  status       PublishStatus @default(DRAFT)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([country])
+  @@index([city])
+}
+
+model VisaCase {
+  id                 String    @id @default(uuid())
+  reference          String    @unique
+  enquiryId          String?   @unique
+  enquiry            Enquiry?  @relation(fields: [enquiryId], references: [id])
+  customerId         String
+  customer           Customer  @relation(fields: [customerId], references: [id])
+  destinationCountry String
+  visaType           String
+  stage              VisaStage @default(ENQUIRY)
+  applicants         Json // [{ fullName, nationality, dateOfBirth }]
+  checklist          Json // [{ item, received }]
+  decision           String?
+  notes              String?
+  assignedToId       String?
+  assignedTo         User?     @relation("VisaAssignee", fields: [assignedToId], references: [id])
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model TicketRequest {
+  id                String       @id @default(uuid())
+  reference         String       @unique
+  enquiryId         String?      @unique
+  enquiry           Enquiry?     @relation(fields: [enquiryId], references: [id])
+  customerId        String
+  customer          Customer     @relation(fields: [customerId], references: [id])
+  tripType          String // ONE_WAY, RETURN, MULTI_CITY
+  segments          Json // [{ origin, destination, date, flightNumber? }]
+  passengers        Json // [{ fullName, type: ADULT|CHILD|INFANT }]
+  passengerCount    Int
+  cabinClass        String?
+  status            TicketStatus @default(REQUESTED)
+  fareAmount        Decimal?     @db.Decimal(14, 2)
+  currency          String?
+  airline           String?
+  supplierReference String? // required before CONFIRMED (FR-TRV-06)
+  pnr               String?
+  ticketNumbers     String[]     @default([])
+  notes             String?
+  assignedToId      String?
+  assignedTo        User?        @relation("TicketAssignee", fields: [assignedToId], references: [id])
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+}
+
+model InsuranceRequest {
+  id           String          @id @default(uuid())
+  reference    String          @unique
+  enquiryId    String?         @unique
+  enquiry      Enquiry?        @relation(fields: [enquiryId], references: [id])
+  customerId   String
+  customer     Customer        @relation(fields: [customerId], references: [id])
+  travellers   Json // [{ fullName, dateOfBirth }]
+  destination  String
+  startDate    DateTime
+  endDate      DateTime
+  coverageType String?
+  status       InsuranceStatus @default(REQUESTED)
+  premium      Decimal?        @db.Decimal(14, 2)
+  currency     String?
+  insurer      String?
+  policyNumber String?
+  notes        String?
+  assignedToId String?
+  assignedTo   User?           @relation("InsuranceAssignee", fields: [assignedToId], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+// ─────────────────────────────── Events ───────────────────────────────
+
+model Event {
+  id               String        @id @default(uuid())
+  slug             String        @unique
+  name             String
+  eventType        EventType
+  description      String
+  venue            String
+  city             String?
+  country          String?
+  startDate        DateTime
+  endDate          DateTime
+  organiser        String?
+  capacity         Int? // null = no capacity control
+  registeredCount  Int           @default(0)
+  registrationOpen Boolean       @default(true)
+  fee              Decimal?      @db.Decimal(14, 2) // null = free event
+  currency         String?
+  terms            String?
+  images           String[]      @default([])
+  status           PublishStatus @default(DRAFT)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  registrations EventRegistration[]
+}
+
+model EventRegistration {
+  id           String             @id @default(uuid())
+  reference    String             @unique
+  eventId      String
+  event        Event              @relation(fields: [eventId], references: [id])
+  customerId   String
+  customer     Customer           @relation(fields: [customerId], references: [id])
+  seats        Int                @default(1)
+  participants Json // [{ fullName, email?, phone? }]
+  status       RegistrationStatus @default(PENDING)
+  orderId      String? // set when the event has a fee
+  notes        String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([eventId, status])
+}
+
+// ─────────────────────────── Gems & Jewellery ───────────────────────────
+
+model GemItem {
+  id            String        @id @default(uuid())
+  sku           String        @unique
+  name          String
+  itemType      GemItemType
+  category      String // e.g. Blue Sapphire, Ring, Necklace
+  description   String
+  weight        Decimal?      @db.Decimal(10, 3)
+  weightUnit    String        @default("ct")
+  colour        String?
+  cut           String?
+  shape         String?
+  clarity       String?
+  origin        String?
+  treatment     String? // treatment disclosure, e.g. "Heated", "Untreated"
+  metal         String? // jewellery only
+  pricingMode   PricingMode   @default(ON_REQUEST)
+  price         Decimal?      @db.Decimal(14, 2)
+  currency      String?
+  supplierCost  Decimal?      @db.Decimal(14, 2) // restricted
+  sourcingNotes String? // restricted
+  supplierId    String? // restricted
+  supplier      Supplier?     @relation(fields: [supplierId], references: [id])
+  availability  Availability  @default(AVAILABLE)
+  images        String[]      @default([])
+  status        PublishStatus @default(DRAFT)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+// ─────────────────────────── Vehicles & Machinery ───────────────────────────
+
+model VehicleListing {
+  id             String             @id @default(uuid())
+  sku            String             @unique
+  listingType    VehicleListingType
+  title          String
+  description    String
+  make           String?
+  model          String?
+  year           Int?
+  condition      String?
+  mileageKm      Int?
+  operatingHours Int? // heavy machinery
+  fuelType       String?
+  transmission   String?
+  partNumber     String? // spare parts
+  compatibleWith String[]           @default([])
+  specifications Json?
+  stock          Int                @default(1)
+  pricingMode    PricingMode        @default(ON_REQUEST)
+  price          Decimal?           @db.Decimal(14, 2)
+  currency       String?
+  supplierCost   Decimal?           @db.Decimal(14, 2) // restricted
+  supplierId     String? // restricted
+  supplier       Supplier?          @relation(fields: [supplierId], references: [id])
+  availability   Availability       @default(AVAILABLE)
+  images         String[]           @default([])
+  status         PublishStatus      @default(DRAFT)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([listingType, status])
+}
+
+// ─────────────────────────── Import & Export (trade) ───────────────────────────
+
+model TradeProduct {
+  id              String         @id @default(uuid())
+  sku             String         @unique
+  direction       TradeDirection // separates the Import and Export divisions
+  category        TradeCategory
+  name            String
+  description     String
+  origin          String?
+  specifications  Json?
+  packaging       String?
+  unit            String         @default("kg")
+  minimumOrderQty Decimal?       @db.Decimal(14, 3)
+  stockQty        Decimal?       @db.Decimal(14, 3)
+  requiresPermit  Boolean        @default(false)
+  pricingMode     PricingMode    @default(ON_REQUEST)
+  price           Decimal?       @db.Decimal(14, 2)
+  // labelled ("was") price: shown crossed out next to a lower fixed price
+  compareAtPrice  Decimal?       @db.Decimal(14, 2)
+  currency        String?
+  supplierCost    Decimal?       @db.Decimal(14, 2) // restricted
+  supplierId      String? // restricted
+  supplier        Supplier?      @relation(fields: [supplierId], references: [id])
+  images          String[]       @default([])
+  status          PublishStatus  @default(DRAFT)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([direction, category, status])
+}
+
+// ─────────────────────────── Rentals (Events division) ───────────────────────────
+
+// Equipment hired out for weddings, funerals, parties ...: tents and huts,
+// chairs, tables, lighting, sound. Customers request dates and quantities on
+// the website's Rentals page; staff confirm (lib/rentals.ts). Stock is
+// counted per day: confirmed and delivered bookings hold their quantities.
+model RentalItem {
+  id             String        @id @default(uuid())
+  sku            String        @unique
+  name           String
+  category       String // e.g. Tents & huts, Chairs, Tables, Lighting
+  description    String
+  highlights     String[]      @default([])
+  specifications Json?
+  unit           String        @default("piece")
+  pricePerDay    Decimal       @db.Decimal(14, 2) // per unit, per day
+  currency       String        @default("LKR")
+  quantityOwned  Int           @default(1) // how many we can hire out at once
+  minQuantity    Int           @default(1)
+  deposit        Decimal?      @db.Decimal(14, 2) // refundable, per unit
+  featured       Boolean       @default(false)
+  images         String[]      @default([])
+  status         PublishStatus @default(DRAFT)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  bookingItems RentalBookingItem[]
+
+  @@index([status, category])
+}
+
+enum RentalEventType {
+  WEDDING
+  FUNERAL
+  BIRTHDAY
+  RELIGIOUS
+  CORPORATE
+  PARTY
+  OTHER
+}
+
+enum RentalStatus {
+  REQUESTED // waiting for staff
+  CONFIRMED // items held for the dates
+  DELIVERED // items are at the customer
+  RETURNED // all back, booking finished
+  CANCELLED
+}
+
+model RentalBooking {
+  id             String          @id @default(uuid())
+  reference      String          @unique
+  status         RentalStatus    @default(REQUESTED)
+  eventType      RentalEventType
+  startDate      DateTime        @db.Date // first day of hire
+  endDate        DateTime        @db.Date // last day of hire (inclusive)
+  venue          String // address where the items go
+  city           String
+  guests         Int?
+  needsDelivery  Boolean         @default(true)
+  needsSetup     Boolean         @default(false)
+  message        String?
+  currency       String          @default("LKR")
+  estimatedTotal Decimal         @db.Decimal(14, 2) // items x days, when requested
+  quotedTotal    Decimal?        @db.Decimal(14, 2) // final price incl. delivery / setup
+  staffNotes     String? // internal, never shown to the customer
+  cancelReason   String?
+  customerId     String
+  customer       Customer        @relation(fields: [customerId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  items RentalBookingItem[]
+
+  @@index([status, startDate])
+}
+
+model RentalBookingItem {
+  id           String        @id @default(uuid())
+  bookingId    String
+  booking      RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  rentalItemId String
+  rentalItem   RentalItem    @relation(fields: [rentalItemId], references: [id])
+  name         String // copy of the item name when booked
+  quantity     Int
+  pricePerDay  Decimal       @db.Decimal(14, 2)
+  days         Int
+  lineTotal    Decimal       @db.Decimal(14, 2)
+
+  @@index([rentalItemId])
+}
+
+// ─────────────────────────── Overseas jobs (work visas) ───────────────────────────
+// Travel division. Staff post vacancies abroad; candidates apply from the
+// website and follow their application and interviews in My account.
+
+// How the interview shown on a vacancy works
+enum JobInterviewMode {
+  WALK_IN // come on the day with your documents
+  BY_INVITATION // shortlisted candidates are called
+  ONLINE // video interview
+}
+
+enum JobApplicationStatus {
+  APPLIED // received, not reviewed yet
+  SHORTLISTED // called for interview
+  INTERVIEWING // at least one interview scheduled / done
+  SELECTED // offered the job
+  MEDICAL // medical test (only when the country / employer needs it)
+  VISA_PROCESSING // medical, visa, SLBFE registration, ticket
+  DEPLOYED // left for the job
+  REJECTED
+  WITHDRAWN // by the candidate
+}
+
+enum InterviewStage {
+  OFFICE // our own screening interview
+  EMPLOYER // with the employer or their agent
+  TRADE_TEST // skills test
+  EMBASSY // embassy / visa interview
+  MEDICAL // medical test at an approved medical centre
+}
+
+enum InterviewResult {
+  SCHEDULED
+  PASSED
+  FAILED
+  NO_SHOW
+  CANCELLED
+}
+
+model JobVacancy {
+  id               String            @id @default(uuid())
+  slug             String            @unique
+  reference        String            @unique // e.g. GK-JOB-0001, quoted by candidates
+  title            String // e.g. Hotel Waiter
+  category         String // e.g. Hospitality, Construction, Driving
+  country          String // e.g. United Arab Emirates
+  region           String // Middle East, Europe, Asia, ...
+  city             String?
+  employer         String? // shown name, e.g. "5-star hotel group"
+  positions        Int               @default(1)
+  salaryMin        Decimal?          @db.Decimal(14, 2)
+  salaryMax        Decimal?          @db.Decimal(14, 2)
+  salaryCurrency   String            @default("USD")
+  salaryPeriod     String            @default("month")
+  contractMonths   Int?
+  visaType         String? // e.g. "Employment visa, 2 years, renewable"
+  description      String
+  requirements     String[]          @default([])
+  benefits         String[]          @default([]) // accommodation, food, air ticket ...
+  documentsNeeded  String[]          @default([])
+  ageMin           Int?
+  ageMax           Int?
+  gender           String? // "Male", "Female" or empty = any
+  experienceYears  Int?
+  // the announced interview (optional)
+  interviewMode    JobInterviewMode?
+  interviewAt      DateTime?
+  interviewPlace   String?
+  interviewNotes   String?
+  deadline         DateTime?         @db.Date // last day to apply
+  featured         Boolean           @default(false)
+  images           String[]          @default([])
+  status           PublishStatus     @default(DRAFT)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  applications JobApplication[]
+
+  @@index([status, region, country])
+}
+
+model JobApplication {
+  id              String               @id @default(uuid())
+  reference       String               @unique
+  status          JobApplicationStatus @default(APPLIED)
+  vacancyId       String
+  vacancy         JobVacancy           @relation(fields: [vacancyId], references: [id])
+  customerId      String
+  customer        Customer             @relation(fields: [customerId], references: [id])
+  dateOfBirth     DateTime?            @db.Date
+  passportNumber  String?
+  passportExpiry  DateTime?            @db.Date
+  experienceYears Int?
+  currentJob      String?
+  message         String?
+  staffNotes      String? // internal, never shown to the candidate
+  rejectReason    String? // shown to the candidate
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  interviews JobInterview[]
+
+  @@unique([vacancyId, customerId]) // one application per job per person
+  @@index([status, createdAt])
+}
+
+model JobInterview {
+  id            String          @id @default(uuid())
+  applicationId String
+  application   JobApplication  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  stage         InterviewStage
+  mode          AppointmentMode @default(IN_PERSON)
+  scheduledAt   DateTime
+  location      String? // address, or the video link
+  interviewer   String? // e.g. "Employer HR team", "UAE Embassy"
+  instructions  String? // shown to the candidate: what to bring ...
+  result        InterviewResult @default(SCHEDULED)
+  feedback      String? // internal
+  createdById   String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([applicationId])
+  @@index([scheduledAt])
+}
+
+// ─────────────────────────── Visa success stories ───────────────────────────
+// Customers who got their work visa with us share their story, photos and a
+// video link (lib/success-stories.ts). Shown on /success-stories only after
+// staff publish it, and only with the customer's consent.
+
+model SuccessStory {
+  id          String        @id @default(uuid())
+  userId      String? // website account that sent it (null = added by staff)
+  name        String // as shown, e.g. "Nimal Perera"
+  country     String // where they went, e.g. "Dubai, UAE"
+  jobTitle    String? // e.g. "Hotel housekeeping"
+  visaYear    Int? // the year the visa was approved, e.g. 2024
+  visaType    String? // Work visa, Visit visa, Student visa ... (chosen or typed)
+  story       String // in their own words: how Denula helped
+  photos      String[]      @default([]) // storage keys (folder success-photos)
+  videoUrl    String? // YouTube / Facebook / Instagram / TikTok link
+  videoFile   String? // short video uploaded to the public media Blob store
+  consent     Boolean       @default(false) // may we show name, photos and video
+  // well-known personalities (cricketers, film stars ...) shown first, in the
+  // "Trusted by well-known Sri Lankans" band. permissionNote (staff only) records
+  // where their written permission is kept - required before they are featured.
+  featured       Boolean @default(false)
+  knownAs        String? // e.g. "National cricketer", "Film actor"
+  quote          String? // a short quote, e.g. "Denula made my visa simple"
+  permissionNote String? // e.g. "Signed letter 30 Nov 2026, in the office file"
+  status      PublishStatus @default(DRAFT) // DRAFT = waiting for approval
+  publishedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([status, featured])
+  @@index([userId])
+}
+
+// ─────────────────────────── Testimonials ───────────────────────────
+
+// ─────────────────────────── Company leadership ───────────────────────────
+// Directors, shareholders and managers shown on the website (About us and
+// Contact pages) so customers can reach management when something goes wrong.
+// TEAM = other staff, shown on the Our team page only.
+// Phone numbers are only ever shown for managers.
+
+enum LeadershipRole {
+  DIRECTOR
+  SHAREHOLDER
+  MANAGER
+  TEAM
+}
+
+model TeamMember {
+  id           String           @id @default(uuid())
+  name         String
+  roles        LeadershipRole[] // a person can be director and shareholder
+  position     String // e.g. Managing Director, Travel Manager
+  division     Division? // managers: the division they run
+  department   String? // e.g. IT Department, Finance & Accounts (any department, typed or chosen)
+  email        String?
+  phone        String? // managers only - never stored or shown for others
+  bio          String?
+  photo        String?
+  shareholding Decimal?         @db.Decimal(5, 2) // per cent - staff only, never public
+  sortOrder    Int              @default(100)
+  status       PublishStatus    @default(PUBLISHED)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([status, sortOrder])
+}
+
+// ─────────────────────────── Membership & points ───────────────────────────
+// Every customer gets a membership card (lib/membership.ts). Confirmed payments
+// earn points automatically; refunds take them back; staff can add or redeem.
+// The tier follows lifetimePoints, so redeeming never lowers it.
+
+// Card names, lowest first: Blue (on joining), Bronze, Silver, Gold, Platinum
+enum MembershipTier {
+  BLUE
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum PointsReason {
+  PURCHASE // earned from a confirmed payment
+  REFUND // taken back when that payment is refunded
+  REDEMPTION // the customer used points
+  ADJUSTMENT // added or removed by staff (gift, correction)
+}
+
+model Membership {
+  id             String         @id @default(uuid())
+  cardNumber     String         @unique // GKM-2026-00001
+  customerId     String         @unique
+  customer       Customer       @relation(fields: [customerId], references: [id])
+  tier           MembershipTier @default(BLUE)
+  pointsBalance  Int            @default(0)
+  lifetimePoints Int            @default(0)
+  status         RecordStatus   @default(ACTIVE)
+  joinedAt       DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  transactions PointsTransaction[]
+}
+
+model PointsTransaction {
+  id           String       @id @default(uuid())
+  membershipId String
+  membership   Membership   @relation(fields: [membershipId], references: [id])
+  points       Int // + earned / added, - redeemed / taken back
+  reason       PointsReason
+  note         String?
+  paymentId    String?      @unique // PURCHASE: one entry per paid payment
+  refundId     String?      @unique // REFUND: one entry per refund
+  createdById  String? // staff user for REDEMPTION / ADJUSTMENT
+  createdAt    DateTime     @default(now())
+
+  @@index([membershipId, createdAt])
+}
+
+// ─────────────────────────── Online shop (retail) ───────────────────────────
+
+// Retail goods sold only through the online shop (lib/shop.ts). Always a
+// fixed price; the website's /shop page also lists fixed-price gems,
+// vehicle parts and trade products next to these.
+model ShopProduct {
+  id             String        @id @default(uuid())
+  sku            String        @unique
+  name           String
+  category       String // e.g. Home & Living, Beauty, Gifts
+  brand          String?
+  summary        String? // one line under the name
+  description    String
+  highlights     String[]      @default([]) // key points shown as bullets
+  specifications Json?
+  unit           String        @default("item")
+  price          Decimal       @db.Decimal(14, 2)
+  // "was" price: shown crossed out with a discount badge while higher than price
+  compareAtPrice Decimal?      @db.Decimal(14, 2)
+  saleEndsAt     DateTime? // the sale (compareAtPrice) stops showing after this
+  currency       String
+  stockQty       Int           @default(0)
+  // staff of this division manage the product and fulfil its orders
+  division       Division      @default(IMPORT)
+  featured       Boolean       @default(false)
+  images         String[]      @default([])
+  status         PublishStatus @default(DRAFT)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status, category])
+}
+
+model Supplier {
+  id               String       @id @default(uuid())
+  reference        String       @unique
+  name             String
+  contactName      String?
+  email            String?
+  phone            String?
+  country          String?
+  address          String?
+  productsSupplied String[]     @default([])
+  paymentTerms     String?
+  notes            String?
+  divisions        Division[]   @default([])
+  status           RecordStatus @default(ACTIVE)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  gemItems      GemItem[]
+  vehicles      VehicleListing[]
+  tradeProducts TradeProduct[]
+  orders        Order[]
+}
+
+model Shipment {
+  id                String          @id @default(uuid())
+  reference         String          @unique
+  orderId           String
+  order             Order           @relation(fields: [orderId], references: [id])
+  direction         TradeDirection
+  status            ShipmentStatus  @default(ORDER_CONFIRMED)
+  carrier           String?
+  trackingNumber    String?
+  origin            String?
+  destination       String?
+  incoterm          String?
+  expectedDeparture DateTime?
+  expectedArrival   DateTime?
+  actualArrival     DateTime?
+  isDelayed         Boolean         @default(false)
+  delayReason       String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  milestones ShipmentMilestone[]
+}
+
+model ShipmentMilestone {
+  id          String         @id @default(uuid())
+  shipmentId  String
+  shipment    Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status      ShipmentStatus
+  location    String?
+  note        String?
+  occurredAt  DateTime       @default(now())
+  createdById String?
+}
