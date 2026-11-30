@@ -39,6 +39,8 @@ const DIVISION_TITLES: Record<string, string> = {
   VEHICLES: "Vehicles & Machinery Quotation",
   IMPORT: "Import Quotation",
   EXPORT: "Export Quotation",
+  REAL_ESTATE: "Real Estate Quotation",
+  CONSTRUCTION: "Construction Quotation",
 };
 
 // Colours, page size and helpers are shared with the receipt (lib/receipt-pdf.ts)

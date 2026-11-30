@@ -33,6 +33,8 @@ enum Division {
   VEHICLES
   IMPORT
   EXPORT
+  REAL_ESTATE // develop and sell estates
+  CONSTRUCTION // road & building construction, government contracts
 }
 
 enum Priority {
