@@ -11,6 +11,8 @@ export const DIVISION_CODES: Record<Division, string> = {
   VEHICLES: "VEH",
   IMPORT: "IMP",
   EXPORT: "EXP",
+  REAL_ESTATE: "RES",
+  CONSTRUCTION: "CON",
 };
 
 // Creates unique, human-readable references (NFR-05), for example:

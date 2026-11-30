@@ -30,7 +30,7 @@ async function main() {
       password: await bcrypt.hash(password, 12),
       role: Role.ADMIN,
       privileges: ROLE_DEFAULT_PRIVILEGES.ADMIN,
-      divisions: ["TRAVEL", "EVENTS", "GEMS", "VEHICLES", "IMPORT", "EXPORT"],
+      divisions: ["TRAVEL", "EVENTS", "GEMS", "VEHICLES", "IMPORT", "EXPORT", "REAL_ESTATE", "CONSTRUCTION"],
     },
   });
   console.log(`Admin ${email} created.`);
