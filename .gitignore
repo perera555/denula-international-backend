@@ -56,3 +56,4 @@ next-env.d.ts
 
 # database + file backups (customer data - never commit, this repo is public)
 /backups
+!.env.example
