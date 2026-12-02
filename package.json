@@ -19,7 +19,9 @@
     "seed:jobs": "tsx prisma/seed-jobs.ts",
     "seed:fertilizer": "tsx prisma/seed-fertilizer.ts",
     "test:api": "node tests/api-flow.mjs",
-    "test:shop": "node tests/shop-flow.mjs"
+    "test:shop": "node tests/shop-flow.mjs",
+    "db:backup": "node scripts/db-backup.mjs",
+    "db:restore": "node scripts/db-restore.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
