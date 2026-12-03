@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3100",
+    "predev": "node scripts/free-port.mjs 3200",
+    "dev": "next dev -p 3200",
     "build": "next build",
-    "start": "next start -p 3100",
+    "prestart": "node scripts/free-port.mjs 3200",
+    "start": "next start -p 3200",
     "db:migrate": "prisma migrate dev --config prisma7.config.ts",
     "db:generate": "prisma generate --config prisma7.config.ts",
     "seed": "tsx prisma/seed.ts",
@@ -19,7 +21,9 @@
     "seed:jobs": "tsx prisma/seed-jobs.ts",
     "seed:fertilizer": "tsx prisma/seed-fertilizer.ts",
     "test:api": "node tests/api-flow.mjs",
-    "test:shop": "node tests/shop-flow.mjs"
+    "test:shop": "node tests/shop-flow.mjs",
+    "db:backup": "node scripts/db-backup.mjs",
+    "db:restore": "node scripts/db-restore.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

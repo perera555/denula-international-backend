@@ -25,7 +25,7 @@ cp .env.example .env        # then fill in DATABASE_URL, JOSE_SECRET, ADMIN_*
 npm run db:generate
 npx prisma migrate deploy --config prisma7.config.ts
 npm run seed                 # creates the first administrator
-npm run dev                  # http://localhost:3100
+npm run dev                  # http://localhost:3200
 ```
 
 Optional sample data: `npm run seed:tours`, `seed:hotels`, `seed:trade`, `seed:vehicles`,
