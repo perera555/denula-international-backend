@@ -9,7 +9,7 @@ import { Role } from "@/app/generated/prisma/enums";
 // - MAX_ATTEMPTS wrong PINs delete the device: email + password again.
 // - An administrator can reset a user's PIN (all their devices).
 
-export const PIN_COOKIE = "pin-device";
+export const PIN_COOKIE = "denula-pin-device";
 export const PIN_COOKIE_SECONDS = 60 * 60 * 24 * 180; // 180 days
 export const MAX_ATTEMPTS = 5;
 // Only administrators may use PIN sign-in (owners' decision); staff and

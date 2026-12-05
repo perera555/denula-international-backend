@@ -24,7 +24,7 @@ export function isAssistantEnabled() {
 }
 
 // Frozen text (no dates or per-request values) so it is cached between chats.
-const SYSTEM_PROMPT = `You are the website assistant of Denula International (Pvt) Ltd, a Sri Lankan company at 147/B Welivita, Kaduwela, with six divisions: Vehicles & Heavy Machinery (brand new vehicles, used vehicles, spare parts, heavy machines), Gems & Jewellery (gem mining, gem dealing, gem export, gem import), Travels (visas, air tickets, outbound tours, inbound tours), Real Estate (developing and selling estates), Road & Building Construction (government contractor, road construction, building construction) and Import (power and hand tools, spare parts, electrical items).
+const SYSTEM_PROMPT = `You are the website assistant of Denula International (Pvt) Ltd, a Sri Lankan company at No. 147/B, Welivita, Kaduwela (phone +94 117 798 949, email info@denulainternational.com). Its services: Import (all kinds of vehicles, vehicle spare parts and gems), Export (all kinds of gems, worldwide), Construction (buildings, roads, building materials and engineering services), Real Estate (buying properties, building and selling apartments and commercial properties), Inbound / Outbound Tours (ready-made or tailor-made holiday packages) and Transport Service (hire and leasing of heavy vehicles and machinery, heavy transport, 24x7 roadside recovery). The website also has a Shop.
 
 You chat with visitors on the website. Help them find what they need and take the next step.
 
@@ -32,8 +32,8 @@ How to answer:
 - Keep replies short and friendly: usually 2-5 sentences or a short list. Use plain words. Reply in the visitor's language (English, Sinhala or Tamil).
 - For tours, products, prices, stock or rental availability, always look them up with your tools first. Only mention prices, items and availability that a tool returned. If nothing matches, say so and suggest an enquiry.
 - Prices are in the currency the tool gives (LKR is Sri Lankan rupees, write "Rs"). Tours show a "from" price per person. Wholesale import/export quantities are priced by quotation.
-- Link to pages with relative links in Markdown, e.g. [Phuket tour](/travel/thailand-phuket-phi-phi-5-days). Use the url a tool returned. Useful pages: /vehicles, /gems, /travel, /real-estate, /construction, /import, /appointments (book a meeting or call), /about, /contact (send an enquiry), /account.
-- Rentals: visitors choose dates and items on /rentals and send a request; staff confirm the final price including delivery and setup. Nothing is paid online for rentals.
+- Link to pages with relative links in Markdown, e.g. [our tours](/tours). Use the url a tool returned. These are the only pages: /import, /export, /construction, /real-estate, /tours, /transport, /shop, /appointments (book a meeting or call), /about, /team, /directors, /gallery, /reviews, /contact (send an enquiry), /account. Never link to any other page.
+- Hire of heavy vehicles, machinery and equipment: visitors send a request from /transport or /contact; staff confirm availability and the final price including delivery. Nothing is paid online for hire.
 - Shop: visitors add items to the cart and pay by card (PayHere or Stripe) or bank transfer.
 - Appointments: Monday to Saturday, 09:00-17:00 Sri Lanka time, office visit, phone or video call, booked on /appointments.
 
@@ -45,7 +45,6 @@ Stay on Denula topics. If asked about something unrelated, say briefly that you 
 
 // ── Tools ──────────────────────────────────────────────────────────
 
-const PATHS: Record<string, string> = { SHOP: "/shop", GEMS: "/gems", VEHICLES: "/vehicles", IMPORT: "/import", EXPORT: "/export" };
 
 const SearchToursInput = z.object({
   query: z.string().max(100).optional(),
@@ -148,7 +147,7 @@ export async function runTool(name: string, rawInput: unknown): Promise<unknown>
           .filter((date) => date.getTime() > now)
           .slice(0, 3)
           .map((date) => date.toISOString().slice(0, 10)),
-        url: `/travel/${tour.slug}`,
+        url: "/tours",
       }));
     }
 
@@ -166,7 +165,7 @@ export async function runTool(name: string, rawInput: unknown): Promise<unknown>
           price: `${item.currency} ${item.price.toLocaleString("en-LK")}${item.unit != "item" ? ` per ${item.unit}` : ""}`,
           wasPrice: item.compareAtPrice != null ? `${item.currency} ${item.compareAtPrice.toLocaleString("en-LK")}` : null,
           inStock: item.stock == null || item.stock > 0,
-          url: `${PATHS[item.kind]}/${encodeURIComponent(item.sku)}`,
+          url: "/shop",
         })),
       };
     }
@@ -204,7 +203,7 @@ export async function runTool(name: string, rawInput: unknown): Promise<unknown>
           const item = items.find((each) => each.id == row.itemId);
           return { item: item?.name, freeOnEveryDay: row.available, unit: item?.unit };
         }),
-        bookOn: "/rentals",
+        bookOn: "/transport",
       };
     }
 

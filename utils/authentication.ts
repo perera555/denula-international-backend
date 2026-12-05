@@ -4,7 +4,9 @@ import prisma from "@/lib/prisma";
 import { Division, Role, UserStatus } from "@/app/generated/prisma/enums";
 import { RequestUserType } from "@/types/requestUser";
 
-export const LOGIN_COOKIE = "login-token";
+// Denula's own names, so a sign-in never mixes with another company's apps that
+// run on the same computer (all localhost ports share cookies).
+export const LOGIN_COOKIE = "denula-login-token";
 export const TOKEN_LIFETIME_SECONDS = 60 * 60 * 24 * 7; // 1 week
 // "Remember me" ticked on the login form
 export const REMEMBER_ME_SECONDS = 60 * 60 * 24 * 30; // 30 days

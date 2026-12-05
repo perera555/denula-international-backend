@@ -51,7 +51,7 @@ export async function ensureMembership(customerId: string, db: Db = prisma) {
     return existing;
   }
   return db.membership.create({
-    data: { customerId: customerId, cardNumber: await nextReference("GKM", db) },
+    data: { customerId: customerId, cardNumber: await nextReference("DNM", db) },
   });
 }
 

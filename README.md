@@ -25,11 +25,10 @@ cp .env.example .env        # then fill in DATABASE_URL, JOSE_SECRET, ADMIN_*
 npm run db:generate
 npx prisma migrate deploy --config prisma7.config.ts
 npm run seed                 # creates the first administrator
-npm run dev                  # http://localhost:3200
+npm run dev                  # http://localhost:3200 (admin 3201, website 3000)
 ```
 
-Optional sample data: `npm run seed:tours`, `seed:hotels`, `seed:trade`, `seed:vehicles`,
-`seed:rentals`, `seed:jobs`, `seed:memberships`, `seed:success-stories`, `seed:fertilizer`.
+`npm run seed:memberships` gives every existing customer a membership card.
 
 ## Deploying on Vercel
 

@@ -1158,7 +1158,7 @@ enum InterviewResult {
 model JobVacancy {
   id               String            @id @default(uuid())
   slug             String            @unique
-  reference        String            @unique // e.g. GK-JOB-0001, quoted by candidates
+  reference        String            @unique // e.g. TRV-JOB-2026-00001, quoted by candidates
   title            String // e.g. Hotel Waiter
   category         String // e.g. Hospitality, Construction, Driving
   country          String // e.g. United Arab Emirates
@@ -1335,7 +1335,7 @@ enum PointsReason {
 
 model Membership {
   id             String         @id @default(uuid())
-  cardNumber     String         @unique // GKM-2026-00001
+  cardNumber     String         @unique // DNM-2026-00001 (Denula member card)
   customerId     String         @unique
   customer       Customer       @relation(fields: [customerId], references: [id])
   tier           MembershipTier @default(BLUE)

@@ -102,7 +102,7 @@ export async function buildReceiptPdf(payment: PaymentForReceipt) {
   text("INTERNATIONAL (PVT) LTD", MARGIN + 46, PAGE_HEIGHT - 72, { size: 8, color: GOLD });
   rightText("PAYMENT RECEIPT", PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 55, bold, 15, rgb(1, 1, 1));
   rightText(payment.reference, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 73, regular, 11, GOLD);
-  text("Travel  |  Events  |  Gems  |  Vehicles  |  Import  |  Export", MARGIN, PAGE_HEIGHT - 102, {
+  text("Import  |  Export  |  Construction  |  Real Estate  |  Tours  |  Transport", MARGIN, PAGE_HEIGHT - 102, {
     size: 8,
     color: rgb(0.75, 0.8, 0.87),
   });
