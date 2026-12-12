@@ -33,6 +33,7 @@ export const PRIVILEGES = {
   AUDIT_READ: "audit:read",
   CONTENT_EDIT: "content:edit",
   REVIEWS_MODERATE: "reviews:moderate", // hide / delete customer reviews (admins)
+  LEGAL_EDIT: "legal:edit", // company legal details, policies, licences (admins; give to others with care)
 } as const;
 
 export type Privilege = (typeof PRIVILEGES)[keyof typeof PRIVILEGES];

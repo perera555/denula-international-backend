@@ -9,6 +9,12 @@ import { audit } from "@/utils/audit";
 
 type KeyContext = { params: Promise<{ key: string }> };
 
+// Official company details, policies and licences (keys "legal.*") need the
+// legal:edit privilege, not just content:edit, so only authorised
+// administrators can change them.
+const isLegalKey = (key: string) => key.startsWith("legal.");
+const editPrivilegeFor = (key: string) => (isLegalKey(key) ? PRIVILEGES.LEGAL_EDIT : PRIVILEGES.CONTENT_EDIT);
+
 export async function GET(request: NextRequest, { params }: KeyContext) {
   const { key } = await params;
 
@@ -18,7 +24,7 @@ export async function GET(request: NextRequest, { params }: KeyContext) {
   }
   if (
     content.status != PublishStatus.PUBLISHED &&
-    !(await isprivileged(request, PRIVILEGES.CONTENT_EDIT))
+    !(await isprivileged(request, editPrivilegeFor(key)))
   ) {
     return notFound("Content");
   }
@@ -28,7 +34,7 @@ export async function GET(request: NextRequest, { params }: KeyContext) {
 // Create or replace a content block, e.g. PUT /api/content/home.hero
 export async function PUT(request: NextRequest, { params }: KeyContext) {
   const { key } = await params;
-  const auth = await requirePrivilege(request, PRIVILEGES.CONTENT_EDIT);
+  const auth = await requirePrivilege(request, editPrivilegeFor(key));
   if (auth.error) {
     return auth.error;
   }
