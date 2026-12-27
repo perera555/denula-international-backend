@@ -9,19 +9,11 @@ import {
   SESSION_SECONDS,
   setLoginCookie,
 } from "@/utils/authentication";
-import { rateLimit, visitorIp } from "@/lib/rateLimit";
 import { handleError } from "@/utils/handleError";
 
 export async function POST(request: NextRequest) {
   try {
     const body = LoginRequestSchema.parse(await request.json());
-
-    const ip = visitorIp(request);
-    await rateLimit("login", [
-      { who: `${body.email}|${ip}`, limit: 10 },
-      { who: body.email, limit: 50 },
-      { who: ip, limit: 200 },
-    ]);
 
     const user = await prisma.user.findUnique({
       where: { email: body.email },

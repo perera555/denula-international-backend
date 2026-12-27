@@ -19,8 +19,6 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_URL = "https://www.googleapis.com/calendar/v3";
 const SCOPE = "https://www.googleapis.com/auth/calendar";
 
-const TIMEOUT_MS = 8000;
-
 export type CalendarEvent = {
   summary: string;
   description: string;
@@ -28,7 +26,6 @@ export type CalendarEvent = {
   start: Date;
   end: Date;
   timeZone: string;
-  tentative?: boolean; // a request that is not approved yet
   // which record the event belongs to (stored on the event, see getBusyTimes)
   appointmentId?: string;
   enquiryId?: string;
@@ -38,20 +35,10 @@ export type CalendarEvent = {
   transparent?: boolean; // "show as free": a to-do note, not a meeting
 };
 
-// Forgives the usual copy mistakes in GOOGLE_PRIVATE_KEY: surrounding quotes,
-// \n as two characters, and missing BEGIN / END lines.
-function toPem(value: string | undefined) {
-  const body = value
-    ?.replace(/\\n/g, "\n")
-    .replace(/-----[^-]+-----/g, "")
-    .replace(/["\s]/g, "");
-  return body ? `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----` : null;
-}
-
 function config() {
   const calendarId = process.env.GOOGLE_CALENDAR_ID;
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const privateKey = toPem(process.env.GOOGLE_PRIVATE_KEY);
+  const privateKey = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
   if (!calendarId || !email || !privateKey) {
     return null;
   }
@@ -72,9 +59,7 @@ async function getAccessToken() {
     return cachedToken.value;
   }
 
-  const key = await jose.importPKCS8(settings.privateKey, "RS256").catch(() => {
-    throw new Error("GOOGLE_PRIVATE_KEY is not a valid private key. Copy private_key from the service account's JSON key again.");
-  });
+  const key = await jose.importPKCS8(settings.privateKey, "RS256");
   const assertion = await new jose.SignJWT({ scope: SCOPE })
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(settings.email)
@@ -90,9 +75,8 @@ async function getAccessToken() {
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: assertion,
     }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = await response.json().catch(() => ({}));
+  const body = await response.json();
   if (!response.ok) {
     throw new Error(
       `Google sign-in failed: ${body.error_description ?? body.error ?? response.status}`,
@@ -106,7 +90,7 @@ async function getAccessToken() {
   return cachedToken.value;
 }
 
-async function googleRequest(method: string, path: string, body?: unknown, isRetry = false) {
+async function googleRequest(method: string, path: string, body?: unknown) {
   const response = await fetch(`${API_URL}${path}`, {
     method: method,
     headers: {
@@ -114,12 +98,7 @@ async function googleRequest(method: string, path: string, body?: unknown, isRet
       ...(body ? { "content-type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (response.status == 401 && !isRetry) {
-    cachedToken = null; // expired or revoked early: sign in again, once
-    return googleRequest(method, path, body, true);
-  }
   if (response.status == 204) {
     return null;
   }
@@ -141,7 +120,6 @@ function eventsPath(eventId?: string) {
 
 function toGoogleEvent(event: CalendarEvent) {
   return {
-    status: event.tentative ? "tentative" : "confirmed", // also brings back a deleted event
     summary: event.summary,
     description: event.description,
     location: event.location ?? undefined,
@@ -183,18 +161,7 @@ export async function saveCalendarEvent(
       }
     }
   }
-  // An appointment always gets the same event id, so two syncs at the same
-  // moment (or one repeated after a timeout) can never make two events.
-  const id = event.appointmentId?.replace(/-/g, "").toLowerCase();
-  let created;
-  try {
-    created = await googleRequest("POST", eventsPath(), { ...toGoogleEvent(event), ...(id ? { id } : {}) });
-  } catch (error) {
-    if (!id || (error as { status?: number }).status != 409) {
-      throw error;
-    }
-    created = await googleRequest("PATCH", eventsPath(id), toGoogleEvent(event));
-  }
+  const created = await googleRequest("POST", eventsPath(), toGoogleEvent(event));
   return { id: created.id, htmlLink: created.htmlLink };
 }
 
@@ -206,21 +173,6 @@ export async function deleteCalendarEvent(eventId: string) {
     if (status != 404 && status != 410) {
       throw error; // already gone is fine
     }
-  }
-}
-
-// Can we reach the calendar, and may we write to it? Throws a clear error if not.
-export async function checkCalendar() {
-  const data = await googleRequest("GET", `${eventsPath()}?maxResults=1`).catch((error) => {
-    if ([403, 404].includes((error as { status?: number }).status ?? 0)) {
-      throw new Error(
-        `${error.message}. Check GOOGLE_CALENDAR_ID, that the Google Calendar API is enabled, and that the calendar is shared with the service account.`,
-      );
-    }
-    throw error;
-  });
-  if (!["writer", "owner"].includes(data.accessRole)) {
-    throw new Error("The calendar is shared as read-only. Give the service account “Make changes to events”.");
   }
 }
 

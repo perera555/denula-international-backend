@@ -15,13 +15,13 @@ export async function GET(request: NextRequest) {
     getCustomerForUser(auth.user.id),
     prisma.user.findUnique({
       where: { id: auth.user.id },
-      select: { id: true, profileImage: true, updatedAt: true, googleId: true },
+      select: { id: true, profileImage: true, updatedAt: true },
     }),
   ]);
 
   return NextResponse.json({
     message: "Current user",
-    user: { ...auth.user, photoUrl: photo ? photoUrlOf(photo) : null, googleLinked: photo?.googleId != null },
+    user: { ...auth.user, photoUrl: photo ? photoUrlOf(photo) : null },
     customer: customer,
   });
 }
