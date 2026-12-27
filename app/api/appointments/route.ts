@@ -1,34 +1,27 @@
 import prisma from "@/lib/prisma";
 import { after, NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@/app/generated/prisma/client";
-import {
-  AppointmentMode,
-  AppointmentStatus,
-  Division,
-  EntityType,
-} from "@/app/generated/prisma/enums";
+import { EntityType } from "@/app/generated/prisma/enums";
 import { PRIVILEGES } from "@/lib/privileges";
 import {
+  adminAppointmentUrl,
+  appointmentListWhere,
   assertSlotAvailable,
+  claimSlot,
   formatAppointmentTime,
-  lockSlot,
   MODE_LABELS,
   slotEnd,
   syncAppointmentCalendar,
 } from "@/lib/appointments";
 import { findOrCreateCustomer } from "@/lib/customers";
 import { notifyCustomer } from "@/lib/notifications";
-import { adminUrl, customerContact, smsOffice } from "@/lib/officeAlerts";
+import { customerContact, smsOffice } from "@/lib/officeAlerts";
 import { customerSummaryFields, staffNameFields } from "@/lib/selects";
 import { AppointmentCreateRequestSchema } from "@/types/dto/appointment";
-import {
-  divisionWhere,
-  getUser,
-  requirePrivilege,
-} from "@/utils/authentication";
+import { getUser, requirePrivilege } from "@/utils/authentication";
 import { ApiError, handleError } from "@/utils/handleError";
 import { divisionReference } from "@/utils/reference";
-import { dateParam, enumParam, searchParam } from "@/utils/params";
+import { rateLimit, visitorIp } from "@/lib/rateLimit";
+import { searchParam } from "@/utils/params";
 import getPageInfo, { buildPagination } from "@/utils/pageInfoRetrivel";
 
 // Public: any visitor can request an appointment, signed in or not.
@@ -46,10 +39,20 @@ export async function POST(request: NextRequest) {
     }
 
     const signedInUser = await getUser(request);
+    await rateLimit(
+      "booking",
+      [
+        { who: signedInUser?.id ?? body.email, limit: 8 },
+        { who: visitorIp(request), limit: 60 },
+      ],
+      60 * 60,
+    );
+
+    await assertSlotAvailable(body.startAt, body.division);
+    const endAt = slotEnd(body.startAt);
 
     const appointment = await prisma.$transaction(async (tx) => {
-      await lockSlot(tx, body.division, body.startAt);
-      await assertSlotAvailable(body.startAt, body.division);
+      await claimSlot(tx, body.division, body.startAt, endAt);
 
       const customer = await findOrCreateCustomer(
         {
@@ -82,7 +85,7 @@ export async function POST(request: NextRequest) {
           message: body.message,
           mode: body.mode,
           startAt: body.startAt,
-          endAt: slotEnd(body.startAt),
+          endAt: endAt,
           customerId: customer.id,
           enquiryId: body.enquiryId,
         },
@@ -90,7 +93,7 @@ export async function POST(request: NextRequest) {
       });
     });
 
-    await notifyCustomer({
+    const sent = await notifyCustomer({
       customer: appointment.customer,
       subject: `Appointment request ${appointment.reference} received`,
       body: `Dear ${appointment.customer.firstName},\n\nThank you for booking with Denula International. We received your appointment request about "${appointment.subject}".\n\nWhen: ${formatAppointmentTime(appointment.startAt)}\nType: ${MODE_LABELS[appointment.mode]}\n\nYour reference is ${appointment.reference}. We will email you again as soon as a member of our team confirms the time.`,
@@ -105,7 +108,7 @@ export async function POST(request: NextRequest) {
       await smsOffice(
         `Denula: New appointment ${appointment.reference}, ${formatAppointmentTime(appointment.startAt)} (${MODE_LABELS[appointment.mode]}). ` +
           `${customerContact(appointment.customer)}. ` +
-          `Confirm: ${adminUrl(`/appointments/${appointment.id}`)}`,
+          `Confirm: ${adminAppointmentUrl(appointment.reference)}`,
         EntityType.APPOINTMENT,
         appointment.id,
       );
@@ -121,6 +124,7 @@ export async function POST(request: NextRequest) {
           startAt: appointment.startAt,
           endAt: appointment.endAt,
           status: appointment.status,
+          emailSent: sent.email, // accepted by the email provider
         },
       },
       { status: 201 },
@@ -130,8 +134,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Staff list: /api/appointments?division=TRAVEL&status=REQUESTED&assignedTo=me
-//   &from=2026-10-01&to=2026-10-31&upcoming=true&search=...
+// Staff list (filters: see appointmentListWhere in lib/appointments.ts)
 export async function GET(request: NextRequest) {
   const auth = await requirePrivilege(request, PRIVILEGES.APPOINTMENTS_READ);
   if (auth.error) {
@@ -140,46 +143,8 @@ export async function GET(request: NextRequest) {
 
   try {
     const params = getPageInfo(request);
-    const search = searchParam(request, "search");
-    const assignedTo = searchParam(request, "assignedTo");
     const upcoming = searchParam(request, "upcoming") == "true";
-    const from = dateParam(request, "from");
-    const to = dateParam(request, "to");
-    if (to) {
-      to.setHours(23, 59, 59, 999); // include the whole "to" day
-    }
-
-    const where: Prisma.AppointmentWhereInput = {
-      AND: [
-        divisionWhere(auth.user), // staff only see their divisions
-        {
-          division: enumParam(request, "division", Division),
-          status: enumParam(request, "status", AppointmentStatus),
-          mode: enumParam(request, "mode", AppointmentMode),
-          assignedToId:
-            assignedTo == "me"
-              ? auth.user.id
-              : assignedTo == "none"
-                ? null
-                : assignedTo,
-        },
-        from || to ? { startAt: { gte: from, lte: to } } : {},
-        upcoming ? { endAt: { gte: new Date() } } : {},
-        search
-          ? {
-              OR: [
-                { reference: { contains: search, mode: "insensitive" } },
-                { subject: { contains: search, mode: "insensitive" } },
-                {
-                  customer: {
-                    email: { contains: search, mode: "insensitive" },
-                  },
-                },
-              ],
-            }
-          : {},
-      ],
-    };
+    const where = appointmentListWhere(request, auth.user);
 
     const [appointments, totalCount] = await Promise.all([
       prisma.appointment.findMany({

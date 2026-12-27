@@ -293,6 +293,7 @@ enum AppointmentStatus {
   COMPLETED
   CANCELLED
   NO_SHOW
+  REJECTED // staff declined the request
 }
 
 // HIDDEN = removed by an admin (bad / abusive review), kept for the record
@@ -324,6 +325,10 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   lastLogin    DateTime?
+
+  googleId          String?   @unique // Google's permanent account id ("sub")
+  googleLinkedAt    DateTime?
+  sessionsValidFrom DateTime? // sign-ins made before this moment no longer count
 
   customer           Customer?
   assignedEnquiries  Enquiry[]          @relation("EnquiryAssignee")
@@ -525,6 +530,8 @@ model Appointment {
   googleEventLink  String?
   calendarSyncedAt DateTime?
   calendarError    String? // last Google Calendar error, null when in sync
+  calendarAttempts Int               @default(0) // failed syncs in a row (see /api/cron/appointments)
+  reminderSentAt   DateTime? // "your appointment is tomorrow" message
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -746,6 +753,15 @@ model SiteContent {
   status      PublishStatus @default(DRAFT)
   updatedById String?
   updatedAt   DateTime      @updatedAt
+}
+
+// Attempts per action and visitor in one time window (lib/rateLimit.ts)
+model RateLimit {
+  key       String   @id // sha256, no personal data
+  count     Int      @default(0)
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 // Running numbers for references such as TRV-ENQ-2026-00001
@@ -1346,6 +1362,27 @@ model Membership {
   updatedAt      DateTime       @updatedAt
 
   transactions PointsTransaction[]
+  gifts        MembershipGift[]
+}
+
+enum GiftStatus {
+  REQUESTED // the customer asked for it on the website
+  GIVEN // handed over by staff
+}
+
+// One free gift per points level (GIFT_LEVELS in lib/membership.ts)
+model MembershipGift {
+  id           String     @id @default(uuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  level        Int // points level: 7500, 10000, 20000
+  status       GiftStatus @default(REQUESTED)
+  gift         String? // what was given
+  givenAt      DateTime?
+  givenById    String? // staff user
+  createdAt    DateTime   @default(now())
+
+  @@unique([membershipId, level])
 }
 
 model PointsTransaction {
@@ -1357,6 +1394,7 @@ model PointsTransaction {
   note         String?
   paymentId    String?      @unique // PURCHASE: one entry per paid payment
   refundId     String?      @unique // REFUND: one entry per refund
+  billNumber   String?      @unique // PURCHASE entered by staff: a bill counts once
   createdById  String? // staff user for REDEMPTION / ADJUSTMENT
   createdAt    DateTime     @default(now())
 

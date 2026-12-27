@@ -16,9 +16,10 @@ type CustomerContact = {
 // FR-SH-03: customer records are created or matched from enquiries.
 // One customer (matched by email) can have many enquiries, quotations, payments...
 export async function findOrCreateCustomer(
-  contact: CustomerContact,
+  input: CustomerContact,
   db: Db = prisma,
 ) {
+  const contact = { ...input };
   // a signed-in user always uses their own customer record
   if (contact.userId) {
     const own = await db.customer.findUnique({
@@ -30,6 +31,18 @@ export async function findOrCreateCustomer(
   }
 
   const email = contact.email.trim().toLowerCase();
+
+  // Only link a customer record to the account with the same email. Otherwise a
+  // signed-in visitor could type someone else's email and take over their record.
+  if (contact.userId) {
+    const account = await db.user.findUnique({
+      where: { id: contact.userId },
+      select: { email: true },
+    });
+    if (account?.email.toLowerCase() != email) {
+      contact.userId = undefined;
+    }
+  }
 
   const existing = await db.customer.findUnique({ where: { email: email } });
   if (existing != null) {

@@ -14,6 +14,7 @@
     "seed:memberships": "tsx prisma/seed-memberships.ts",
     "test:api": "node tests/api-flow.mjs",
     "test:shop": "node tests/shop-flow.mjs",
+    "test:google": "node tests/google-appointments.mjs",
     "db:backup": "node scripts/db-backup.mjs",
     "db:restore": "node scripts/db-restore.mjs"
   },

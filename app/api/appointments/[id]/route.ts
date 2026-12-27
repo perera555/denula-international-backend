@@ -33,7 +33,11 @@ import { IdContext } from "@/utils/params";
 // Status changes staff may make. Finished appointments stay finished -
 // book a new one instead of reopening.
 const NEXT_STATUSES: Record<AppointmentStatus, AppointmentStatus[]> = {
-  REQUESTED: [AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED],
+  REQUESTED: [
+    AppointmentStatus.CONFIRMED,
+    AppointmentStatus.REJECTED,
+    AppointmentStatus.CANCELLED,
+  ],
   CONFIRMED: [
     AppointmentStatus.COMPLETED,
     AppointmentStatus.CANCELLED,
@@ -42,6 +46,7 @@ const NEXT_STATUSES: Record<AppointmentStatus, AppointmentStatus[]> = {
   COMPLETED: [],
   CANCELLED: [],
   NO_SHOW: [],
+  REJECTED: [],
 };
 
 function staffInclude() {
@@ -118,8 +123,14 @@ export async function PUT(request: NextRequest, { params }: IdContext) {
         `A ${existing.status.toLowerCase()} appointment cannot be changed to ${status.toLowerCase()}.`,
       );
     }
-    if (status == AppointmentStatus.CANCELLED && existing.status != status && !body.cancelReason) {
-      throw new ApiError(400, "cancelReason: please give a reason for cancelling");
+    const calledOff =
+      existing.status != status &&
+      (status == AppointmentStatus.CANCELLED || status == AppointmentStatus.REJECTED);
+    if (calledOff && !body.cancelReason) {
+      throw new ApiError(
+        400,
+        `cancelReason: please give a reason for ${status == AppointmentStatus.REJECTED ? "rejecting" : "cancelling"}`,
+      );
     }
 
     // reschedule: new start and/or length
@@ -143,12 +154,16 @@ export async function PUT(request: NextRequest, { params }: IdContext) {
 
     await prisma.$transaction(async (tx) => {
       if (timeChanged) {
-        await lockSlot(tx, existing.division, startAt);
+        await lockSlot(tx, existing.division, startAt, endAt);
         await assertNoClash(startAt, endAt, existing.division, id, tx);
       }
-      await tx.appointment.update({
-        where: { id: id },
+      // only if nobody (staff or the customer) changed it in the meantime
+      const saved = await tx.appointment.updateMany({
+        where: { id: id, status: existing.status, startAt: existing.startAt, endAt: existing.endAt },
         data: {
+          subject: body.subject,
+          serviceType: body.serviceType,
+          reminderSentAt: timeChanged ? null : undefined,
           status: status,
           startAt: startAt,
           endAt: endAt,
@@ -157,10 +172,12 @@ export async function PUT(request: NextRequest, { params }: IdContext) {
           location: body.location,
           meetingLink: body.meetingLink,
           staffNotes: body.staffNotes,
-          cancelReason:
-            status == AppointmentStatus.CANCELLED ? body.cancelReason : undefined,
+          cancelReason: calledOff ? body.cancelReason : undefined,
         },
       });
+      if (saved.count == 0) {
+        throw new ApiError(409, "This appointment was just changed by someone else. Please reload and try again.");
+      }
     });
 
     // Google Calendar follows the new state (adds, moves or removes the event)
@@ -199,6 +216,19 @@ export async function PUT(request: NextRequest, { params }: IdContext) {
       });
     }
 
+    const edited = (["subject", "serviceType", "mode", "location", "meetingLink", "staffNotes"] as const).filter(
+      (field) => body[field] !== undefined && body[field] !== existing[field],
+    );
+    if (edited.length > 0) {
+      await audit({
+        userId: auth.user.id,
+        action: "appointment.updated",
+        entityType: "APPOINTMENT",
+        entityId: id,
+        details: { fields: edited },
+      });
+    }
+
     // Tell the customer about the changes that matter to them
     const customer = appointment.customer;
     const when = formatAppointmentTime(appointment.startAt);
@@ -218,6 +248,14 @@ export async function PUT(request: NextRequest, { params }: IdContext) {
         customer: customer,
         subject: `Appointment ${appointment.reference} cancelled`,
         body: `Dear ${customer.firstName},\n\nWe are sorry, your appointment on ${when} has been cancelled.\nReason: ${body.cancelReason}\n\nYou are welcome to book a new time on our website.`,
+        entityType: EntityType.APPOINTMENT,
+        entityId: id,
+      });
+    } else if (status == AppointmentStatus.REJECTED && existing.status != status) {
+      await notifyCustomer({
+        customer: customer,
+        subject: `Appointment request ${appointment.reference} not accepted`,
+        body: `Dear ${customer.firstName},\n\nWe are sorry, we cannot accept your appointment request for ${when}.\nReason: ${body.cancelReason}\n\nYou are welcome to choose another time on our website.`,
         entityType: EntityType.APPOINTMENT,
         entityId: id,
       });
