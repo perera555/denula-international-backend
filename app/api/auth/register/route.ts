@@ -5,6 +5,7 @@ import { Role } from "@/app/generated/prisma/enums";
 import { UserRegistrationRequestSchema } from "@/types/dto/user";
 import { findOrCreateCustomer } from "@/lib/customers";
 import { ensureMembership } from "@/lib/membership";
+import { rateLimit, visitorIp } from "@/lib/rateLimit";
 import { handleError } from "@/utils/handleError";
 
 // Public customer sign-up (FR-SH-04). Staff accounts are created by an
@@ -12,6 +13,8 @@ import { handleError } from "@/utils/handleError";
 export async function POST(request: NextRequest) {
   try {
     const body = UserRegistrationRequestSchema.parse(await request.json());
+
+    await rateLimit("register", [{ who: visitorIp(request), limit: 40 }]);
 
     const existingUser = await prisma.user.findUnique({
       where: { email: body.email },

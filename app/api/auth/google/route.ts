@@ -7,6 +7,7 @@ import {
   safeNext,
   websiteUrl,
 } from "@/lib/google";
+import { rateLimit, visitorIp } from "@/lib/rateLimit";
 
 // GET /api/auth/google?next=/travel - start "Sign in with Google".
 // A random "state" is kept in a short-lived cookie and checked on the way
@@ -15,6 +16,12 @@ export async function GET(request: NextRequest) {
   const config = googleConfig();
   if (config == null) {
     return NextResponse.redirect(websiteUrl("/login?error=google_not_configured"));
+  }
+
+  try {
+    await rateLimit("google", [{ who: visitorIp(request), limit: 200 }]);
+  } catch {
+    return NextResponse.redirect(websiteUrl("/login?error=too_many"));
   }
 
   const state = randomBytes(24).toString("base64url");
