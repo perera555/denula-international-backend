@@ -23,7 +23,7 @@ export function customerContact(customer: { firstName: string; lastName: string 
 
 // Link into the admin portal (ADMIN_URL in .env)
 export function adminUrl(path: string) {
-  const base = (process.env.ADMIN_URL ?? "http://localhost:3001").replace(/\/$/, "");
+  const base = (process.env.ADMIN_URL ?? "http://localhost:3201").replace(/\/$/, "");
   return `${base}${path}`;
 }
 
@@ -88,7 +88,7 @@ export async function addEnquiryReminder(enquiry: {
       summary: `Reply to enquiry: ${enquiry.subject} - ${name} [${enquiry.reference}]`,
       description: [
         `New enquiry ${enquiry.reference} (${enquiry.division}). Open it in the admin portal:`,
-        adminUrl(`/enquiries?search=${encodeURIComponent(enquiry.reference)}`),
+        adminUrl("/?tab=enquiries"),
         "",
         `Customer: ${name}`,
         `Email: ${enquiry.customer.email}`,
