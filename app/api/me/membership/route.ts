@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { EntityType } from "@/app/generated/prisma/enums";
 import { getCustomerForUser } from "@/lib/customers";
-import { ensureMembership, giftsFor, membershipSummary } from "@/lib/membership";
+import { ensureMembership, membershipSummary } from "@/lib/membership";
 import { requireUser } from "@/utils/authentication";
 import { handleError } from "@/utils/handleError";
 import { audit } from "@/utils/audit";
@@ -10,7 +10,6 @@ import { audit } from "@/utils/audit";
 // Every customer has a card; one is created here if it is somehow missing
 async function membershipView(customer: { id: string; firstName: string; lastName: string | null }) {
   const card = await ensureMembership(customer.id);
-  const gifts = await prisma.membershipGift.findMany({ where: { membershipId: card.id } });
   const transactions = await prisma.pointsTransaction.findMany({
     where: { membershipId: card.id },
     orderBy: { createdAt: "desc" },
@@ -21,7 +20,6 @@ async function membershipView(customer: { id: string; firstName: string; lastNam
     ...card,
     memberName: [customer.firstName, customer.lastName].filter(Boolean).join(" "),
     ...membershipSummary(card),
-    gifts: giftsFor({ ...card, gifts }),
     transactions: transactions,
   };
 }

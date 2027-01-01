@@ -8,12 +8,6 @@ export const LoginRequestSchema = z.object({
   remember: z.boolean().default(false), // "Remember me": stay signed in for 30 days
 });
 
-// Link a Google account to an existing one (lib/googleLink.ts)
-export const GoogleLinkRequestSchema = z.union([
-  z.object({ password: z.string().min(1).max(72) }).strict(),
-  z.object({ replacePassword: z.literal(true) }).strict(),
-]);
-
 const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")

@@ -8,11 +8,8 @@
 //
 // .env:
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   (Google Cloud console > OAuth client)
-//   GOOGLE_REDIRECT_URI  e.g. http://localhost:3000/api/auth/google/callback
-//   WEBSITE_URL          e.g. http://localhost:3000
-//
-// An existing password account is never linked just because the email matches:
-// lib/googleLink.ts asks for its password first.
+//   GOOGLE_REDIRECT_URI  e.g. http://localhost:3002/api/auth/google/callback
+//   WEBSITE_URL          e.g. http://localhost:3002
 
 export const GOOGLE_STATE_COOKIE = "google-oauth";
 export const GOOGLE_STATE_PATH = "/api/auth/google";
@@ -29,11 +26,11 @@ export function googleConfig() {
 
 // Absolute address of a page on the customer website
 export function websiteUrl(path: string) {
-  const base = (process.env.WEBSITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const base = (process.env.WEBSITE_URL ?? "http://localhost:3002").replace(/\/$/, "");
   return `${base}${path}`;
 }
 
-// Only same-site paths ("/x", never "//evil.com" or "/\\evil.com")
+// Only same-site paths ("/x", never "//evil.com")
 export function safeNext(next: string | null | undefined) {
-  return next && /^\/(?![/\\])[^\\\s]*$/.test(next) ? next : "/account";
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
 }

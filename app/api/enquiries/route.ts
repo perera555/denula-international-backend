@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
       await smsOffice(
         `Denula: New ${enquiry.division.toLowerCase()} enquiry ${enquiry.reference}: "${enquiry.subject.slice(0, 60)}". ` +
           `${customerContact(enquiry.customer)}. ` +
-          `Open: ${adminUrl("/?tab=enquiries")}`,
+          `Open: ${adminUrl(`/enquiries?search=${encodeURIComponent(enquiry.reference)}`)}`,
         EntityType.ENQUIRY,
         enquiry.id,
       );

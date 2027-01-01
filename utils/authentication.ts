@@ -83,7 +83,6 @@ export async function getUserFromToken(
         privileges: true,
         divisions: true,
         status: true,
-        sessionsValidFrom: true,
       },
     });
 
@@ -92,12 +91,7 @@ export async function getUserFromToken(
       return null;
     }
 
-    // signed out everywhere since this token was made
-    if (user.sessionsValidFrom && (payload.iat ?? 0) * 1000 < user.sessionsValidFrom.getTime()) {
-      return null;
-    }
-
-    const { status, sessionsValidFrom, ...requestUser } = user;
+    const { status, ...requestUser } = user;
     return requestUser;
   } catch (error) {
     return null; // invalid or expired token
