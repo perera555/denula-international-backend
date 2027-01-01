@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { PRIVILEGES } from "@/lib/privileges";
-import { membershipSummary } from "@/lib/membership";
+import { giftsFor, membershipSummary } from "@/lib/membership";
 import { requirePrivilege } from "@/utils/authentication";
 import { handleError, notFound } from "@/utils/handleError";
 import { IdContext } from "@/utils/params";
@@ -19,13 +19,14 @@ export async function GET(request: NextRequest, { params }: IdContext) {
       where: { id: id },
       include: {
         customer: { select: { id: true, reference: true, firstName: true, lastName: true, companyName: true, email: true, phone: true } },
+        gifts: true,
         transactions: { orderBy: { createdAt: "desc" }, take: 200 },
       },
     });
     if (membership == null) {
       return notFound("Membership");
     }
-    return NextResponse.json({ message: "Membership fetched", data: { ...membership, ...membershipSummary(membership) } });
+    return NextResponse.json({ message: "Membership fetched", data: { ...membership, ...membershipSummary(membership), gifts: giftsFor(membership) } });
   } catch (error) {
     return handleError(error);
   }

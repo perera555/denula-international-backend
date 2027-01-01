@@ -59,10 +59,14 @@ export async function POST(request: NextRequest, { params }: IdContext) {
     const reason =
       body.reason || (isStaff ? "Cancelled by our team" : "Cancelled by the customer");
 
-    const appointment = await prisma.appointment.update({
-      where: { id: id },
+    const saved = await prisma.appointment.updateMany({
+      where: { id: id, status: existing.status },
       data: { status: AppointmentStatus.CANCELLED, cancelReason: reason },
     });
+    if (saved.count == 0) {
+      throw new ApiError(409, "This appointment was just changed. Please reload and try again.");
+    }
+    const appointment = await prisma.appointment.findUniqueOrThrow({ where: { id: id } });
 
     await syncAppointmentCalendar(id);
 

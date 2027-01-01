@@ -12,6 +12,11 @@ import {
 } from "@/lib/googleCalendar";
 import { adminUrl } from "@/lib/officeAlerts";
 import { ApiError } from "@/utils/handleError";
+import { Prisma } from "@/app/generated/prisma/client";
+import { NextRequest } from "next/server";
+import { RequestUserType } from "@/types/requestUser";
+import { divisionWhere } from "@/utils/authentication";
+import { enumParam, searchParam } from "@/utils/params";
 import { Db } from "@/utils/reference";
 
 // Office hours for bookings. Sri Lanka has no daylight saving,
@@ -80,6 +85,7 @@ export async function getAvailableSlots(
   day: string,
   division: Division,
   excludeAppointmentId?: string,
+  minutes = APPOINTMENT_HOURS.slotMinutes,
 ) {
   const earliest = new Date(Date.now() + APPOINTMENT_HOURS.minNoticeMinutes * 60_000);
   const latest = new Date(Date.now() + APPOINTMENT_HOURS.maxDaysAhead * 86_400_000);
@@ -91,7 +97,7 @@ export async function getAvailableSlots(
   }
 
   const dayStart = candidates[0];
-  const dayEnd = slotEnd(candidates[candidates.length - 1]);
+  const dayEnd = slotEnd(candidates[candidates.length - 1]); // closing time
 
   const booked = await prisma.appointment.findMany({
     where: {
@@ -115,19 +121,53 @@ export async function getAvailableSlots(
   }
 
   return candidates.filter(
-    (start) => !busy.some((period) => overlaps(start, slotEnd(start), period)),
+    (start) =>
+      slotEnd(start, minutes) <= dayEnd &&
+      !busy.some((period) => overlaps(start, slotEnd(start, minutes), period)),
   );
 }
 
-// Public booking: the time must be a free slot right now
-export async function assertSlotAvailable(start: Date, division: Division) {
-  const free = await getAvailableSlots(localDay(start), division);
+const SLOT_TAKEN = "That time is no longer available. Please choose another time.";
+
+// Customer booking: the time must be a free slot right now. It asks Google, so
+// call it before the transaction - then claimSlot() inside it.
+export async function assertSlotAvailable(
+  start: Date,
+  division: Division,
+  excludeAppointmentId?: string,
+  minutes?: number,
+) {
+  const free = await getAvailableSlots(localDay(start), division, excludeAppointmentId, minutes);
   if (!free.some((slot) => slot.getTime() == start.getTime())) {
-    throw new ApiError(
-      409,
-      "That time is no longer available. Please choose another time.",
-    );
+    throw new ApiError(409, SLOT_TAKEN);
   }
+}
+
+// The check that counts: under the lock, is the time still free in our database?
+export async function claimSlot(
+  db: Db,
+  division: Division,
+  start: Date,
+  end: Date,
+  excludeAppointmentId?: string,
+) {
+  await lockSlot(db, division, start, end);
+  if ((await findClash(db, division, start, end, excludeAppointmentId)) != null) {
+    throw new ApiError(409, SLOT_TAKEN);
+  }
+}
+
+function findClash(db: Db, division: Division, start: Date, end: Date, excludeAppointmentId?: string) {
+  return db.appointment.findFirst({
+    where: {
+      id: excludeAppointmentId ? { not: excludeAppointmentId } : undefined,
+      division: division,
+      status: { in: ACTIVE_STATUSES },
+      startAt: { lt: end },
+      endAt: { gt: start },
+    },
+    select: { reference: true },
+  });
 }
 
 // Staff reschedule: any time is allowed (staff may book outside office
@@ -139,26 +179,104 @@ export async function assertNoClash(
   excludeAppointmentId: string,
   db: Db = prisma,
 ) {
-  const clash = await db.appointment.findFirst({
-    where: {
-      id: { not: excludeAppointmentId },
-      division: division,
-      status: { in: ACTIVE_STATUSES },
-      startAt: { lt: end },
-      endAt: { gt: start },
-    },
-    select: { reference: true },
-  });
+  const clash = await findClash(db, division, start, end, excludeAppointmentId);
   if (clash != null) {
     throw new ApiError(409, `This time overlaps appointment ${clash.reference}.`);
   }
 }
 
-// Stops two people booking the same slot at the same moment: the second
+// Stops two people booking the same time at the same moment: the second
 // transaction waits here until the first one has saved its appointment.
-export async function lockSlot(db: Db, division: Division, start: Date) {
-  const key = `appointment:${division}:${start.toISOString()}`;
-  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+// One lock per division and day, so times that only partly overlap wait too.
+export async function lockSlot(db: Db, division: Division, start: Date, end: Date) {
+  for (const day of new Set([localDay(start), localDay(end)])) {
+    const key = `appointment:${division}:${day}`;
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+  }
+}
+
+// Staff list and export: ?division= &status= &mode= &assignedTo=me|none|<id>
+//   &from=2026-10-01 &to=2026-10-31 (Sri Lanka days) &upcoming=true &search=
+export function appointmentListWhere(
+  request: NextRequest,
+  user: RequestUserType,
+): Prisma.AppointmentWhereInput {
+  const search = searchParam(request, "search");
+  const assignedTo = searchParam(request, "assignedTo");
+  const day = (name: string, plusDays: number) => {
+    const value = searchParam(request, name);
+    if (value == undefined) {
+      return undefined;
+    }
+    const start = new Date(`${value.slice(0, 10)}T00:00:00${APPOINTMENT_HOURS.utcOffset}`);
+    if (Number.isNaN(start.getTime())) {
+      throw new ApiError(400, `${name} must be a valid date (YYYY-MM-DD)`);
+    }
+    return new Date(start.getTime() + plusDays * 86_400_000);
+  };
+  const from = day("from", 0);
+  const before = day("to", 1); // include the whole "to" day
+  const text = { contains: search, mode: "insensitive" as const };
+
+  return {
+    AND: [
+      divisionWhere(user), // staff only see their divisions
+      {
+        division: enumParam(request, "division", Division),
+        status: enumParam(request, "status", AppointmentStatus),
+        mode: enumParam(request, "mode", AppointmentMode),
+        assignedToId:
+          assignedTo == "me" ? user.id : assignedTo == "none" ? null : assignedTo,
+      },
+      from || before ? { startAt: { gte: from, lt: before } } : {},
+      searchParam(request, "upcoming") == "true" ? { endAt: { gte: new Date() } } : {},
+      search
+        ? {
+            OR: [
+              { reference: text },
+              { subject: text },
+              { customer: { OR: [{ email: text }, { firstName: text }, { lastName: text }, { phone: text }] } },
+            ],
+          }
+        : {},
+    ],
+  };
+}
+
+// Requests and approved appointments still to come whose calendar copy is
+// missing, plus anything whose last sync failed (also failed removals)
+export function needsCalendarSync(): Prisma.AppointmentWhereInput {
+  return {
+    OR: [
+      { calendarError: { not: null } },
+      {
+        calendarSyncedAt: null,
+        status: { in: ACTIVE_STATUSES },
+        startAt: { gt: new Date() },
+        createdAt: { lt: new Date(Date.now() - 5 * 60_000) }, // not one being saved right now
+      },
+    ],
+  };
+}
+
+// Tries them again. Stops early when Google keeps failing.
+export async function retryCalendarSyncs(where: Prisma.AppointmentWhereInput, take = 20) {
+  const rows = await prisma.appointment.findMany({
+    where: { AND: [needsCalendarSync(), where] },
+    orderBy: { startAt: "asc" },
+    take: take,
+    select: { id: true },
+  });
+  let synced = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (await syncAppointmentCalendar(row.id)) {
+      synced++;
+    } else if (++failed >= 3 && synced == 0) {
+      break;
+    }
+  }
+  return { found: rows.length, synced, failed };
 }
 
 // "Wednesday, 14 October 2026 at 10:30 (Sri Lanka time)"
@@ -173,6 +291,11 @@ export function formatAppointmentTime(date: Date) {
     minute: "2-digit",
   }).format(date);
   return `${text} (Sri Lanka time)`;
+}
+
+// The appointment in the admin portal's list
+export function adminAppointmentUrl(reference: string) {
+  return adminUrl(`/?tab=appointments&search=${encodeURIComponent(reference)}`);
 }
 
 export const MODE_LABELS: Record<AppointmentMode, string> = {
@@ -265,10 +388,10 @@ export function customerAppointmentView<
 // Copies the appointment to the office Google Calendar: REQUESTED (yellow,
 // "To confirm"), CONFIRMED and COMPLETED have an event, every other status
 // has none. Never throws - a Google problem is stored in calendarError so
-// staff can see it and press "Sync again".
-export async function syncAppointmentCalendar(appointmentId: string) {
+// staff can see it and press "Sync again". Returns true when in sync.
+export async function syncAppointmentCalendar(appointmentId: string): Promise<boolean> {
   if (!isCalendarEnabled()) {
-    return;
+    return false;
   }
 
   const appointment = await prisma.appointment.findUnique({
@@ -279,7 +402,7 @@ export async function syncAppointmentCalendar(appointmentId: string) {
     },
   });
   if (appointment == null) {
-    return;
+    return false;
   }
 
   const toConfirm = appointment.status == AppointmentStatus.REQUESTED;
@@ -301,9 +424,10 @@ export async function syncAppointmentCalendar(appointmentId: string) {
       const event = await saveCalendarEvent(
         {
           appointmentId: appointment.id,
+          tentative: toConfirm,
           summary: `${toConfirm ? "To confirm: " : ""}${appointment.subject} - ${customerName} [${appointment.reference}]`,
           description: [
-            toConfirm ? `NEW REQUEST - please confirm it in the admin portal:\n${adminUrl(`/appointments/${appointment.id}`)}\n` : null,
+            toConfirm ? `NEW REQUEST - please confirm it in the admin portal:\n${adminAppointmentUrl(appointment.reference)}\n` : null,
             `Appointment ${appointment.reference} (${appointment.division})`,
             `Type: ${MODE_LABELS[appointment.mode]}`,
             `Customer: ${customerName}${customer.companyName ? `, ${customer.companyName}` : ""}`,
@@ -336,6 +460,7 @@ export async function syncAppointmentCalendar(appointmentId: string) {
           googleEventLink: event.htmlLink,
           calendarSyncedAt: new Date(),
           calendarError: null,
+          calendarAttempts: 0,
         },
       });
     } else if (appointment.googleEventId) {
@@ -347,14 +472,40 @@ export async function syncAppointmentCalendar(appointmentId: string) {
           googleEventLink: null,
           calendarSyncedAt: new Date(),
           calendarError: null,
+          calendarAttempts: 0,
         },
       });
+    } else if (appointment.calendarError) {
+      // failed before an event was ever made, and none is needed any more
+      await prisma.appointment.update({
+        where: { id: appointment.id },
+        data: { calendarError: null, calendarAttempts: 0 },
+      });
     }
+
+    // changed while we were talking to Google (e.g. cancelled)? copy it again
+    const now = await prisma.appointment.findUnique({
+      where: { id: appointment.id },
+      select: { status: true, startAt: true, endAt: true },
+    });
+    if (
+      now != null &&
+      (now.status != appointment.status ||
+        now.startAt.getTime() != appointment.startAt.getTime() ||
+        now.endAt.getTime() != appointment.endAt.getTime())
+    ) {
+      return syncAppointmentCalendar(appointmentId);
+    }
+    return true;
   } catch (error) {
     console.error("Google Calendar sync failed", error);
     await prisma.appointment.update({
       where: { id: appointment.id },
-      data: { calendarError: String(error instanceof Error ? error.message : error) },
+      data: {
+        calendarError: String(error instanceof Error ? error.message : error),
+        calendarAttempts: { increment: 1 },
+      },
     });
+    return false;
   }
 }

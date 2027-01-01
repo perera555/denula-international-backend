@@ -4,10 +4,11 @@ import {
   NotificationChannel,
   NotificationStatus,
 } from "@/app/generated/prisma/enums";
+import { sendEmail } from "@/lib/email";
 import { sendSms } from "@/lib/sms";
 
 // NFR-11: email/SMS go through a replaceable interface.
-// To use a real provider (Resend, SendGrid, Twilio, Dialog/Mobitel SMS ...)
+// To use another provider (SendGrid, Twilio, Dialog/Mobitel SMS ...)
 // write an object with this shape and call setNotificationProvider() once.
 export interface NotificationProvider {
   send(message: {
@@ -18,17 +19,16 @@ export interface NotificationProvider {
   }): Promise<void>; // throw an error if sending fails
 }
 
-// SMS goes out through lib/sms.ts (Notify.lk); email is only logged until an
-// email provider is added here.
+// SMS goes out through lib/sms.ts (Notify.lk), email through lib/email.ts
+// (Resend). When one is not set up it throws, so the message is recorded as
+// FAILED - never as SENT.
 const defaultProvider: NotificationProvider = {
   async send(message) {
     if (message.channel == NotificationChannel.SMS) {
       await sendSms(message.to, message.body);
       return;
     }
-    console.log(
-      `[${message.channel}] to ${message.to}: ${message.subject ?? ""}\n${message.body}`,
-    );
+    await sendEmail(message.to, message.subject ?? "Denula International", message.body);
   },
 };
 
@@ -49,7 +49,9 @@ type CustomerMessage = {
 // Sends an email (and SMS when SMS_ENABLED=true) and stores every message
 // as communication history (FR-SH-09). Never throws: a failed email
 // must not fail the business action that triggered it.
+// Returns what the providers really accepted.
 export async function notifyCustomer(message: CustomerMessage) {
+  const sent = { email: false, sms: false };
   const channels: { channel: NotificationChannel; to: string }[] = [
     { channel: NotificationChannel.EMAIL, to: message.customer.email },
   ];
@@ -85,6 +87,7 @@ export async function notifyCustomer(message: CustomerMessage) {
           where: { id: notification.id },
           data: { status: NotificationStatus.SENT, sentAt: new Date() },
         });
+        sent[target.channel == NotificationChannel.SMS ? "sms" : "email"] = true;
       } catch (sendError) {
         await prisma.notification.update({
           where: { id: notification.id },
@@ -98,4 +101,5 @@ export async function notifyCustomer(message: CustomerMessage) {
       console.error("Could not record notification", error);
     }
   }
+  return sent;
 }

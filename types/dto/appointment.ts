@@ -28,6 +28,8 @@ export const AppointmentCreateRequestSchema = z.object({
 // Staff: confirm, reschedule, assign, add the meeting details
 export const AppointmentUpdateRequestSchema = z
   .object({
+    subject: z.string().trim().min(3).max(200).optional(),
+    serviceType: z.string().trim().max(50).nullable().optional(),
     status: z.enum(AppointmentStatus).optional(),
     startAt: z.coerce.date().optional(), // reschedule
     durationMinutes: z.number().int().min(15).max(480).optional(),
@@ -38,6 +40,11 @@ export const AppointmentUpdateRequestSchema = z
     staffNotes: z.string().trim().max(5000).nullable().optional(),
     cancelReason: z.string().trim().max(1000).optional(),
   })
+  .strict();
+
+// Customer: move an own appointment to another free slot
+export const AppointmentRescheduleRequestSchema = z
+  .object({ startAt: z.coerce.date() })
   .strict();
 
 // Customer (own appointment) or staff
